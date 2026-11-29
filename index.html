@@ -283,6 +283,16 @@ input,textarea,select{font-family:inherit;}
 .mem-item.mem-done{border-color:var(--sage-soft);background:rgba(91,107,79,0.06);}
 .mem-item .mi-ref{font-weight:700;color:var(--navy);font-family:'Noto Serif KR',serif;font-size:14.5px;}
 .mem-item .mi-text{font-size:13px;color:var(--ink-soft);margin-top:4px;line-height:1.6;white-space:pre-wrap;}
+.mem-groups{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 14px;}
+.mem-group{
+  border:1px solid var(--line);background:transparent;color:var(--ink-soft);
+  padding:5px 10px;border-radius:999px;font-size:12px;font-weight:600;
+}
+.mem-group.active{background:var(--navy);border-color:var(--navy);color:var(--on-navy);}
+.nav-kicker{font-size:11px;font-weight:700;color:var(--gold);margin-bottom:2px;}
+.nav-topic{font-weight:700;color:var(--navy);font-family:'Noto Serif KR',serif;font-size:15px;line-height:1.45;}
+.nav-verse-card .mi-text{color:var(--ink);font-size:14.5px;line-height:1.75;}
+.nav-own{font-size:12px;font-weight:700;color:var(--sage);margin:14px 0 8px;}
 .mem-actions{display:flex;gap:6px;flex:none;}
 .icon-btn{border:1px solid var(--line);background:transparent;border-radius:7px;width:30px;height:30px;font-size:14px;color:var(--ink-soft);}
 .icon-btn:hover{background:var(--paper-deep);}
@@ -1060,11 +1070,11 @@ function userBibleNote(bookName, chapterNum){
 }
 
 const MEM_CATEGORIES = [
-  {id:"five", title:"그리스도와 새 출발 · 확신", sub:"5구절", desc:"처음 믿는 이를 위한 구원의 확신 카드 (5확신)"},
-  {id:"eight", title:"그리스도와 동행 · 생활지침", sub:"8구절", desc:"새신자의 신앙생활 기초를 세우는 카드 (8동행)"},
-  {id:"sixty", title:"주제별 성경암송 (TMS)", sub:"60구절", desc:"5개 주제 · 12구절씩, 신앙 전 영역을 다지는 표준 암송 세트"},
-  {id:"oneEighty", title:"주제별 성경암송 시리즈", sub:"180구절", desc:"TMS를 확장한 심화 암송 시리즈"},
-  {id:"oyo", title:"OYO · 나만의 암송카드", sub:"자유 등록", desc:"내가 은혜받은 구절을 직접 등록해 암송카드로 만드는 코너"}
+  {id:"five", title:"5확신", sub:"5구절", desc:"그리스도와의 새출발 · 구원, 기도응답, 승리, 사죄, 인도"},
+  {id:"eight", title:"8구절", sub:"8구절", desc:"그리스도와의 동행 · 생활 지침 여덟 구절"},
+  {id:"sixty", title:"60구절", sub:"TMS", desc:"A 새로운 삶 · B 그리스도를 전파함 · C 하나님을 의뢰함 · D 그리스도 제자의 자격 · E 그리스도를 닮아 감"},
+  {id:"oneEighty", title:"180구절", sub:"5시리즈", desc:"하나님을 알아감, 사랑 안에서 자라감, 믿음 안에서 자라감, 승리 안에서 행함, 그리스도를 증거함"},
+  {id:"oyo", title:"내 구절", sub:"직접 등록", desc:"내가 은혜받은 구절을 직접 등록해 암송카드로 만드는 코너"}
 ];
 
 const QUOTES = [
@@ -1114,7 +1124,7 @@ function defaultState(){
 let state = defaultState();
 function defaultUi(){
   return {
-  tab:"home", memTab:"five", planMonthFilter:0, calYear:TODAY.getFullYear(), calMonth:TODAY.getMonth(),
+  tab:"home", memTab:"five", memGroup:"all", planMonthFilter:0, calYear:TODAY.getFullYear(), calMonth:TODAY.getMonth(),
   testCat:null, testQueue:[], testIdx:0, testFlipped:false,
   testMode:"text", recording:false, transcriptFinal:"", transcriptInterim:"",
   listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", bibleBook:"디모데전서", editingCardId:null, testBulkMode:false,
@@ -1401,7 +1411,7 @@ const BADGES = [
  {id:"pt1500", title:"빛의 증인", desc:"누적 포인트 1500P 달성", icon:"💡", metric:"points", need:1500}
 ];
 function countMemorized(){
-  return Object.values(state.memoryCards).reduce((s,arr)=>s+arr.filter(c=>c.memorized).length,0);
+  return memoryTotals().done;
 }
 function countJournalEntries(){
   return state.journal.filter(e=>e.grace||e.application||e.qt||e.verse||e.prayer).length;
@@ -1594,8 +1604,9 @@ let homeQuoteShift = 0;
 function renderHome(){
   const totalDays = totalBibleChapters();
   const doneDays = Object.values(state.readingProgress).filter(Boolean).length;
-  const memCount = Object.values(state.memoryCards).reduce((s,a)=>s+a.length,0);
-  const memDone = Object.values(state.memoryCards).reduce((s,a)=>s+a.filter(c=>c.memorized).length,0);
+  const memTotals = memoryTotals();
+  const memCount = memTotals.count;
+  const memDone = memTotals.done;
   const thisMonthKey = `${ui.calYear}-${String(ui.calMonth+1).padStart(2,"0")}`;
   const felThisMonth = state.fellowship.filter(f=>f.date && f.date.startsWith(thisMonthKey)).length;
   const q = pickQuote(homeQuoteShift);
@@ -2722,24 +2733,144 @@ function renderTopStatsOnly(){
 }
 
 /* =========================================================
+   네비게이토 암송 목록 (navigator-verses.json, 본문은 bible/*.json)
+   프리셋은 화면에서 합쳐서 보여주고, 외움·숨김·수정만 memoryCards에 남긴다.
+   ========================================================= */
+let navVersePack = null;
+let navVerseLoad = null;
+let navVerseError = false;
+function loadNavVerses(){
+  if(navVersePack) return Promise.resolve(navVersePack);
+  if(navVerseLoad) return navVerseLoad;
+  navVerseLoad = fetch("navigator-verses.json").then(res=>{
+    if(!res.ok) throw new Error(String(res.status));
+    return res.json();
+  }).then(data=>{
+    navVersePack = data;
+    return data;
+  }).catch(err=>{
+    navVerseLoad = null;
+    throw err;
+  });
+  return navVerseLoad;
+}
+function ensureMemoryCards(){
+  if(!state.memoryCards || typeof state.memoryCards!=="object"){
+    state.memoryCards = {five:[], eight:[], sixty:[], oneEighty:[], oyo:[]};
+  }
+  for(const id of ["five","eight","sixty","oneEighty","oyo"]){
+    if(!Array.isArray(state.memoryCards[id])) state.memoryCards[id] = [];
+  }
+}
+function navSeriesById(catId){
+  const list = navVersePack && Array.isArray(navVersePack.series) ? navVersePack.series : null;
+  return list ? (list.find(s=>s.id===catId) || null) : null;
+}
+function groupsFor(catId){
+  const series = navSeriesById(catId);
+  if(!series) return [];
+  const names = [];
+  for(const v of series.verses) if(v.group && !names.includes(v.group)) names.push(v.group);
+  return names;
+}
+function activeGroup(catId){
+  const groups = groupsFor(catId);
+  if(!ui.memGroup || ui.memGroup==="all" || !groups.includes(ui.memGroup)) return "all";
+  return ui.memGroup;
+}
+function groupControl(catId){
+  const groups = groupsFor(catId);
+  if(groups.length<2) return "";
+  const current = activeGroup(catId);
+  if(groups.length>6){
+    return `<div class="field" style="margin-bottom:12px;">
+      <label for="memGroupSelect">주제</label>
+      <select id="memGroupSelect">
+        <option value="all"${current==="all"?" selected":""}>전체</option>
+        ${groups.map(g=>`<option value="${escapeAttr(g)}"${current===g?" selected":""}>${escapeHtml(g)}</option>`).join("")}
+      </select>
+    </div>`;
+  }
+  return `<div class="mem-groups" id="memGroups">
+    <button type="button" class="mem-group ${current==="all"?"active":""}" data-mg="all">전체</button>
+    ${groups.map(g=>`<button type="button" class="mem-group ${current===g?"active":""}" data-mg="${escapeAttr(g)}">${escapeHtml(g)}</button>`).join("")}
+  </div>`;
+}
+function touchPreset(catId, presetId, patch){
+  ensureMemoryCards();
+  let card = state.memoryCards[catId].find(c=>c && c.presetId===presetId);
+  if(!card){
+    card = {id:uid(), presetId, memorized:false};
+    state.memoryCards[catId].push(card);
+  }
+  Object.assign(card, patch);
+  return card;
+}
+function hiddenPresetCount(catId){
+  ensureMemoryCards();
+  return state.memoryCards[catId].filter(c=>c && c.presetId && c.hidden).length;
+}
+function memCards(catId){
+  ensureMemoryCards();
+  const saved = state.memoryCards[catId];
+  const series = navSeriesById(catId);
+  if(!series) return saved.filter(c=>c && !c.hidden);
+  const byPreset = new Map();
+  for(const card of saved) if(card && card.presetId) byPreset.set(card.presetId, card);
+  const presets = [];
+  for(const verse of series.verses){
+    const stored = byPreset.get(verse.id);
+    if(stored && stored.hidden) continue;
+    const edited = stored && stored.edited;
+    presets.push({
+      id: (stored && stored.id) || ("preset:"+verse.id),
+      presetId: verse.id,
+      preset: true,
+      n: verse.n,
+      section: verse.section,
+      group: verse.group,
+      title: edited ? (stored.title||"") : verse.topic,
+      ref: edited ? (stored.ref||"") : verse.ref,
+      text: edited ? (stored.text||"") : verse.text,
+      memorized: !!(stored && stored.memorized)
+    });
+  }
+  const custom = saved.filter(c=>c && !c.presetId && !c.hidden);
+  return presets.concat(custom);
+}
+function memoryTotals(){
+  let count = 0, done = 0;
+  for(const id of ["five","eight","sixty","oneEighty","oyo"]){
+    const cards = memCards(id);
+    count += cards.length;
+    done += cards.filter(c=>c.memorized).length;
+  }
+  return {count, done};
+}
+
+/* =========================================================
    성경암송 (네비게이토)
    ========================================================= */
 function renderMemory(){
   const cat = MEM_CATEGORIES.find(c=>c.id===ui.memTab);
-  const cards = state.memoryCards[ui.memTab]||[];
+  const cards = memCards(ui.memTab);
   const editCard = ui.editingCardId ? cards.find(c=>c.id===ui.editingCardId) : null;
+  const hiddenN = hiddenPresetCount(ui.memTab);
   return `
   <div class="card" style="margin-bottom:16px;">
     <div class="section-title">🗂️ 네비게이토 성경암송</div>
-    <p class="section-desc">그리스도인의 확신(5구절) → 생활지침(8구절) → 주제별 암송(60구절) → 암송 시리즈(180구절)로 이어지는 네비게이토 암송 훈련 코너예요.
-    구절 본문은 직접 입력해 저장하며, 카드처럼 뒤집어 테스트하거나 아래 테스트 영역에서 음성으로 직접 암송해 채점할 수 있어요. 복습할 때마다 포인트가 쌓여요.</p>
-    <div class="notice">${escapeHtml(BIBLE_ATTRIBUTION)}</div>
-    <div class="memtabs" id="memTabs">
-      ${MEM_CATEGORIES.map(c=>`<button class="memtab ${ui.memTab===c.id?"active":""}" data-mc="${c.id}">${c.title} · ${c.sub}</button>`).join("")}
+    <p class="section-desc">5확신, 8구절, 60구절, 180구절은 네비게이토 암송 목록이에요. 본문은 이 앱의 개역한글 성경을 그대로 이어 붙였고, 내가 적어 둔 구절과 외운 표시는 지우지 않아요. 카드를 뒤집거나 아래에서 시험할 수 있어요.</p>
+    <div class="notice" id="memAttribution">${escapeHtml(BIBLE_ATTRIBUTION)}</div>
+    <div class="memtabs" id="memSeriesPicker">
+      ${MEM_CATEGORIES.map(c=>`<button class="memtab ${ui.memTab===c.id?"active":""}" data-mc="${c.id}">${escapeHtml(c.title)}</button>`).join("")}
     </div>
-    <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">${cat.desc}</p>
-    <div id="cardFormBox">
-      ${editCard?`<div class="notice">✎ "${escapeHtml(editCard.ref)}" 카드를 수정하고 있어요. 마침표·기호 등을 고쳐서 저장해 주세요.</div>`:""}
+    <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">${escapeHtml(cat.desc)}</p>
+    ${groupControl(ui.memTab)}
+    ${hiddenN?`<button class="btn outline small" id="restorePresetsBtn" type="button" style="margin-bottom:12px;">숨긴 구절 ${hiddenN}개 다시 보기</button>`:""}
+    ${editCard?"":`<div class="mem-list" id="memList"></div>`}
+    <div id="cardFormBox" style="margin-top:16px;">
+      <div class="nav-own" style="margin-top:0;">${editCard?"구절 수정":"구절 직접 추가"}</div>
+      ${editCard?`<div class="notice">✎ "${escapeHtml(editCard.ref)}" 카드를 수정하고 있어요.</div>`:""}
       <div class="field">
         <label>제목 (주제)</label>
         <input type="text" id="newTitle" placeholder="예: 구원의 확신" value="${escapeAttr(editCard?.title||"")}">
@@ -2749,7 +2880,7 @@ function renderMemory(){
         <input type="text" id="newRef" placeholder="예: 요한복음 3:16" value="${escapeAttr(editCard?.ref||"")}">
       </div>
       <div class="field">
-        <label>본문 (직접 입력/붙여넣기)</label>
+        <label>본문</label>
         <textarea id="newText" placeholder="암송할 본문을 입력하세요">${escapeHtml(editCard?.text||"")}</textarea>
       </div>
       <div style="display:flex;gap:8px;">
@@ -2757,19 +2888,19 @@ function renderMemory(){
         ${editCard?'<button class="btn ghost" id="cancelEditBtn">취소</button>':""}
       </div>
     </div>
-    <div class="mem-list" id="memList" style="margin-top:14px;"></div>
+    ${editCard?`<div class="mem-list" id="memList" style="margin-top:14px;"></div>`:""}
   </div>
 
   <div class="card">
     <div class="section-title">🎯 암송 테스트</div>
-    <p class="section-desc">5·8구절은 힌트 없이 제목·장절·본문을 전부 떠올려 채점하고, 60·180구절·OYO는 카드 앞면(참조)만 보고 뒤집어 확인하거나 타이핑해 채점해요.</p>
+    <p class="section-desc">5·8구절은 힌트 없이 제목·장절·본문을 전부 떠올려 채점하고, 60·180구절·내 구절은 카드 앞면(참조)만 보고 뒤집어 확인하거나 타이핑해 채점해요.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
       ${MEM_CATEGORIES.map(c=>{
         if(c.id==="five"||c.id==="eight"){
           return `<button class="btn outline small" data-testbulk="${c.id}">${c.title} 전체 테스트</button>`;
         }
         if(c.id==="sixty"){
-          const n = (state.memoryCards.sixty||[]).length;
+          const n = memCards("sixty").length;
           return `<span class="test-range-picker">
             <span style="font-size:11.5px;color:var(--ink-soft);">${c.title} 구간</span>
             <input type="number" id="rangeFrom" min="1" max="${n||1}" value="1">–<input type="number" id="rangeTo" min="1" max="${n||1}" value="${n||1}">
@@ -2814,17 +2945,34 @@ function renderTestLog(){
   }).join("");
 }
 function bindMemory(){
-  document.getElementById("memTabs").querySelectorAll("[data-mc]").forEach(b=>b.addEventListener("click",()=>{
-    ui.memTab=b.dataset.mc; ui.editingCardId=null; renderAll();
+  document.getElementById("memSeriesPicker").querySelectorAll("[data-mc]").forEach(b=>b.addEventListener("click",()=>{
+    ui.memTab=b.dataset.mc; ui.memGroup="all"; ui.editingCardId=null; renderAll();
   }));
+  document.querySelectorAll("[data-mg]").forEach(b=>b.addEventListener("click",()=>{
+    ui.memGroup=b.dataset.mg; renderAll();
+  }));
+  const groupSelect = document.getElementById("memGroupSelect");
+  if(groupSelect) groupSelect.addEventListener("change",()=>{ ui.memGroup=groupSelect.value; renderAll(); });
+  const restoreBtn = document.getElementById("restorePresetsBtn");
+  if(restoreBtn) restoreBtn.addEventListener("click",()=>{
+    ensureMemoryCards();
+    for(const c of state.memoryCards[ui.memTab]) if(c && c.presetId && c.hidden) c.hidden=false;
+    persist("memoryCards");
+    renderAll();
+  });
   document.getElementById("addCardBtn").addEventListener("click",()=>{
     const title=document.getElementById("newTitle").value.trim();
     const ref=document.getElementById("newRef").value.trim();
     const text=document.getElementById("newText").value.trim();
     if(!ref){ showToast("장절을 입력해 주세요."); return; }
+    ensureMemoryCards();
     if(ui.editingCardId){
-      const c = state.memoryCards[ui.memTab].find(x=>x.id===ui.editingCardId);
-      if(c){ c.title=title; c.ref=ref; c.text=text; }
+      const shown = memCards(ui.memTab).find(x=>x.id===ui.editingCardId);
+      if(shown && shown.presetId) touchPreset(ui.memTab, shown.presetId, {edited:true, title, ref, text});
+      else {
+        const c = state.memoryCards[ui.memTab].find(x=>x.id===ui.editingCardId);
+        if(c){ c.title=title; c.ref=ref; c.text=text; }
+      }
       ui.editingCardId = null;
       persist("memoryCards");
       showToast("암송카드를 수정했어요.");
@@ -2837,6 +2985,9 @@ function bindMemory(){
   });
   const cancelBtn = document.getElementById("cancelEditBtn");
   if(cancelBtn) cancelBtn.addEventListener("click",()=>{ ui.editingCardId=null; renderAll(); });
+  if(ui.memTab!=="oyo" && !navVersePack && !navVerseError){
+    loadNavVerses().then(()=>{ if(ui.tab==="memory") renderAll(); }).catch(()=>{ navVerseError=true; if(ui.tab==="memory") renderAll(); });
+  }
   renderMemList();
   document.querySelectorAll("[data-teststart]").forEach(b=>b.addEventListener("click",()=>{
     startTest(b.dataset.teststart);
@@ -2852,23 +3003,41 @@ function bindMemory(){
   }));
   if(ui.testCat){ if(ui.testBulkMode) renderTestAreaBulk(); else renderTestArea(); }
 }
-function renderMemList(){
-  const list = document.getElementById("memList");
-  const cards = state.memoryCards[ui.memTab]||[];
-  if(!cards.length){ list.innerHTML = `<div class="empty">아직 등록된 카드가 없어요. 위에서 첫 구절을 추가해 보세요.</div>`; return; }
-  list.innerHTML = cards.map(c=>`
-    <div class="mem-item ${c.memorized?"mem-done":""}">
+function renderVerseCard(c){
+  const done = c.memorized ? '<span class="badge">암송완료</span>' : "";
+  return `
+    <div class="mem-item nav-verse-card ${c.memorized?"mem-done":""}">
       <div>
-        ${c.title?`<div style="font-weight:700;color:var(--navy);font-family:'Noto Serif KR',serif;font-size:13.5px;">${escapeHtml(c.title)}</div>`:""}
-        <div class="mi-ref">${c.ref} ${c.memorized?'<span class="badge">암송완료</span>':""}</div>
+        ${c.preset?`<div class="nav-kicker">${escapeHtml(c.group||"")} · ${c.n||""}</div>`:""}
+        ${c.title?`<div class="nav-topic">${escapeHtml(c.title)}</div>`:""}
+        <div class="mi-ref">${escapeHtml(c.ref||"")} ${done}</div>
         ${c.text?`<div class="mi-text">${escapeHtml(c.text)}</div>`:""}
       </div>
       <div class="mem-actions">
-        <button class="icon-btn" data-editcard="${c.id}" title="수정">✎</button>
-        <button class="icon-btn" data-tog="${c.id}" title="암송완료 체크">${c.memorized?"↺":"✓"}</button>
-        <button class="icon-btn" data-del="${c.id}" title="삭제">✕</button>
+        <button class="icon-btn" data-editcard="${escapeAttr(c.id)}" title="수정">✎</button>
+        <button class="icon-btn" data-tog="${escapeAttr(c.id)}" title="암송완료 체크">${c.memorized?"↺":"✓"}</button>
+        <button class="icon-btn" data-del="${escapeAttr(c.id)}" title="${c.preset?"목록에서 숨기기":"삭제"}">✕</button>
       </div>
-    </div>`).join("");
+    </div>`;
+}
+function renderMemList(){
+  const list = document.getElementById("memList");
+  if(!list) return;
+  if(ui.memTab!=="oyo" && !navVersePack && !navVerseError){
+    list.innerHTML = `<div class="empty">암송 구절을 불러오는 중…</div>`;
+    return;
+  }
+  const group = activeGroup(ui.memTab);
+  const all = memCards(ui.memTab);
+  const presets = all.filter(c=>c.preset && (group==="all" || c.group===group));
+  const custom = all.filter(c=>!c.preset);
+  if(!presets.length && !custom.length){
+    list.innerHTML = `<div class="empty">${navVerseError&&ui.memTab!=="oyo"?"암송 목록을 불러오지 못했어요. 직접 구절을 추가할 수는 있어요.":"아직 등록된 카드가 없어요. 위에서 첫 구절을 추가해 보세요."}</div>`;
+    return;
+  }
+  const customBlock = custom.length ? `<div class="nav-own">내가 추가한 구절</div>${custom.map(renderVerseCard).join("")}` : "";
+  list.innerHTML = presets.map(renderVerseCard).join("") + customBlock +
+    `<div class="bible-attr" style="margin-top:12px;">${escapeHtml(BIBLE_ATTRIBUTION)}</div>`;
   list.querySelectorAll("[data-editcard]").forEach(b=>b.addEventListener("click",()=>{
     ui.editingCardId = b.dataset.editcard;
     renderAll();
@@ -2877,28 +3046,40 @@ function renderMemList(){
   }));
   list.querySelectorAll("[data-tog]").forEach(b=>b.addEventListener("click",()=>{
     const before = snapshotGamify();
-    const c = state.memoryCards[ui.memTab].find(x=>x.id===b.dataset.tog);
-    const becameMemorized = !c.memorized;
-    c.memorized = !c.memorized; persist("memoryCards"); renderAll();
+    const shown = memCards(ui.memTab).find(x=>x.id===b.dataset.tog);
+    if(!shown) return;
+    const becameMemorized = !shown.memorized;
+    if(shown.presetId) touchPreset(ui.memTab, shown.presetId, {memorized: becameMemorized});
+    else {
+      const c = state.memoryCards[ui.memTab].find(x=>x.id===b.dataset.tog);
+      if(c) c.memorized = becameMemorized;
+    }
+    persist("memoryCards"); renderAll();
     if(becameMemorized) announceGamify(before);
   }));
   list.querySelectorAll("[data-del]").forEach(b=>b.addEventListener("click",()=>{
+    const shown = memCards(ui.memTab).find(x=>x.id===b.dataset.del);
     if(ui.editingCardId===b.dataset.del) ui.editingCardId=null;
-    state.memoryCards[ui.memTab] = state.memoryCards[ui.memTab].filter(x=>x.id!==b.dataset.del);
+    if(shown && shown.presetId){
+      touchPreset(ui.memTab, shown.presetId, {hidden:true});
+      showToast("이 구절을 목록에서 숨겼어요. 다시 보기로 되돌릴 수 있어요.");
+    } else {
+      state.memoryCards[ui.memTab] = state.memoryCards[ui.memTab].filter(x=>x.id!==b.dataset.del);
+    }
     persist("memoryCards"); renderAll();
   }));
 }
 function escapeHtml(s){ return s.replace(/[&<>"]/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m])); }
 
 function startTest(catId){
-  const cards = state.memoryCards[catId]||[];
+  const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
   ui.testCat = catId; ui.testBulkMode = false;
   ui.testQueue = [...cards].sort(()=>Math.random()-0.5); ui.testIdx=0; ui.testFlipped=false;
   renderTestArea();
 }
 function startTestRange(catId, from, to){
-  const cards = state.memoryCards[catId]||[];
+  const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
   const slice = cards.slice(from-1, to);
   if(!slice.length){ showToast("선택한 구간에 카드가 없어요."); return; }
@@ -2907,7 +3088,7 @@ function startTestRange(catId, from, to){
   renderTestArea();
 }
 function startBulkTest(catId){
-  const cards = state.memoryCards[catId]||[];
+  const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
   ui.testCat = catId; ui.testBulkMode = true;
   renderTestAreaBulk();
@@ -2916,7 +3097,7 @@ function renderTestAreaBulk(){
   const area = document.getElementById("testArea");
   if(!area) return;
   const cat = MEM_CATEGORIES.find(c=>c.id===ui.testCat);
-  const cards = state.memoryCards[ui.testCat]||[];
+  const cards = memCards(ui.testCat);
   area.innerHTML = `
     <div class="bulk-test">
       <p class="section-desc">${cat.title}(${cat.sub}) 전체를 힌트 없이, 저장하신 순서대로 제목·장절·본문을 기억나는 대로 적어보세요.</p>
@@ -5726,6 +5907,10 @@ auth.onAuthStateChanged(async (user)=>{
 if(typeof splitTextForSpeech!=="function"){
   console.error("tts-speech.js 를 불러오지 못했습니다.");
 }
+
+loadNavVerses().then(()=>{
+  if(dataLoaded && (ui.tab==="home" || ui.tab==="memory" || ui.tab==="badges")) renderAll();
+}).catch(()=>{ navVerseError = true; });
 
 // The Capacitor app bundles this file and sets the LifePlannerCapacitor user agent.
 // A service worker there would cache the shell inside the WebView and serve stale pages.
