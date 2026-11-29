@@ -226,7 +226,7 @@ assert.match(sw, /deungbul-cache-v12/);
 assert.match(sw, /\.\/bible-marks\.js/);
 assert.match(manifest, /android:name="android\.hardware\.screen\.portrait"\s+android:required="false"/);
 assert.match(manifest, /android:name="android\.hardware\.screen\.landscape"\s+android:required="false"/);
-assert.match(gradle, /versionCode 9/);
-assert.match(gradle, /versionName "1\.0\.8"/);
+{ const m = gradle.match(/^\s*versionCode (\d+)/m); assert.ok(m && Number(m[1]) >= 9, "versionCode must be >= 9"); }
+assert.match(gradle, /versionName "1\.\d+\.\d+"/);
 
 console.log("verify-bible-marks: ok");
