@@ -634,11 +634,21 @@ html[data-theme="dark"] .verse.hl-green{background:rgba(92,150,96,0.55);}
 html[data-theme="dark"] .verse.hl-blue{background:rgba(70,120,180,0.55);}
 html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
 .chapter-read-end{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;
   margin:16px 0 4px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;
-  background:rgba(91,107,79,0.08);
+  background:rgba(91,107,79,0.08);max-width:100%;
 }
 .chapter-read-end .ch-read-check{
   display:flex;align-items:center;gap:8px;font-weight:700;color:var(--navy);font-size:15px;
+  flex:0 1 auto;min-width:0;
+}
+.chapter-read-nav{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;
+  margin-left:auto;max-width:100%;
+}
+.chapter-read-nav .btn{white-space:nowrap;flex:0 0 auto;}
+#prevCh:disabled,#nextCh:disabled,.chapter-read-nav .btn:disabled{
+  opacity:.45;cursor:default;box-shadow:none;transform:none;
 }
 .hl-pop{
   position:fixed;z-index:70;display:flex;align-items:center;gap:6px;padding:6px;
@@ -799,6 +809,8 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
 
   .modal{padding:18px 16px 18px;border-radius:14px;max-height:92vh;}
   .modal-head h3{font-size:15.5px;}
+  /* 좁은 화면: 장 이동 버튼은 같은 상자 안에서 '이 장 읽음' 아래로 내려요. */
+  .chapter-read-nav{flex:1 1 100%;margin-left:0;justify-content:flex-start;min-width:0;}
 
   .cal-grid{gap:4px;}
   .cal-cell{min-height:58px;padding:5px 5px;font-size:10.5px;border-radius:7px;}
@@ -946,6 +958,7 @@ body.pv-open{overflow:hidden;}
 <script src="tts-speech.js"></script>
 <script src="bible-search.js"></script>
 <script src="bible-marks.js"></script>
+<script src="bible-nav.js"></script>
 <script>
 /* =========================================================
    Firebase 설정
@@ -2119,13 +2132,49 @@ function verseHighlightClass(bookName, chapterNum, verseNum){
   const color = key && state.bibleHighlights[key];
   return BibleMarks.isColor(color) ? ` hl-${color}` : "";
 }
+/* 위·아래 이전/다음 장이 같은 이웃 장을 써요. 책의 끝에서는 다음 책으로 넘어가고,
+   창세기 1장과 요한계시록 22장에서만 멈춥니다. */
+function neighborChapter(bookName, chapterNum, delta){
+  const catalog = [...BOOKS, ...NT_BOOKS];
+  if(typeof BibleNav!=="undefined" && typeof BibleNav.step==="function"){
+    return BibleNav.step(catalog, bookName, chapterNum, delta);
+  }
+  const maxCh = getBookChapterCount(bookName);
+  if(delta<0 && chapterNum>1) return {book:bookName, chapter:chapterNum-1};
+  if(delta>0 && chapterNum<maxCh) return {book:bookName, chapter:chapterNum+1};
+  return null;
+}
+function scrollChapterViewToTop(){
+  const modal = document.getElementById("modalBody");
+  if(!modal) return;
+  const run = ()=>{
+    try{ modal.scrollTo({top:0, behavior:"smooth"}); }
+    catch(e){ modal.scrollTop = 0; }
+  };
+  if(typeof requestAnimationFrame==="function") requestAnimationFrame(run);
+  else run();
+}
+async function goNeighborChapter(bookName, chapterNum, delta){
+  const dest = neighborChapter(bookName, chapterNum, delta);
+  if(!dest) return;
+  const opened = await openChapterViewModal(dest.book, dest.chapter);
+  if(!opened) return;
+  if(dest.book!==ui.bibleBook){
+    ui.bibleBook = dest.book;
+    const sel = document.getElementById("bibleBookSelect");
+    if(sel) sel.value = dest.book;
+    renderBibleChapters();
+  }
+  scrollChapterViewToTop();
+}
 function paintChapter(bookName, chapterNum, focusVerse){
   cancelVerseGesture();
   const verses = bibleVerses(bookName, chapterNum);
   const note = userBibleNote(bookName, chapterNum);
   const key = chapterKey(bookName, chapterNum);
   const isRead = !!state.readingProgress[key];
-  const maxCh = getBookChapterCount(bookName);
+  const prevDest = neighborChapter(bookName, chapterNum, -1);
+  const nextDest = neighborChapter(bookName, chapterNum, 1);
   const speeds = [1, 1.2];
   const canRead = !!(verses && verses.some(t=>!isVerseMarker(t))) || !!note.trim();
   const body = verses
@@ -2138,8 +2187,8 @@ function paintChapter(bookName, chapterNum, focusVerse){
   document.getElementById("modalBody").innerHTML = `
     <div class="modal-head"><h3>📖 ${escapeHtml(bookName)} ${chapterNum}장</h3><button class="close-x" id="modalClose" type="button">✕</button></div>
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center;">
-      <button class="btn outline small" type="button" id="prevCh" ${chapterNum<=1?"disabled":""}>← 이전 장</button>
-      <button class="btn outline small" type="button" id="nextCh" ${chapterNum>=maxCh?"disabled":""}>다음 장 →</button>
+      <button class="btn outline small" type="button" id="prevCh" data-chapternav="-1" ${prevDest?"":"disabled"}>← 이전 장</button>
+      <button class="btn outline small" type="button" id="nextCh" data-chapternav="1" ${nextDest?"":"disabled"}>다음 장 →</button>
       <button class="btn sage small" type="button" id="ttsBtn" ${canRead?"":"disabled"}>🔊 읽어주기</button>
       <button class="btn outline small" type="button" id="ttsStopBtn" hidden>중지</button>
       <label class="ch-read-check" style="margin-left:auto;"><input type="checkbox" data-viewread="1" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}" ${isRead?"checked":""}> 이 장 읽음</label>
@@ -2154,6 +2203,11 @@ function paintChapter(bookName, chapterNum, focusVerse){
     <div class="reader-verses" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}">${body}</div>
     <div class="chapter-read-end">
       <label class="ch-read-check"><input type="checkbox" data-viewread="1" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}" ${isRead?"checked":""}> 이 장 읽음</label>
+      <div class="chapter-read-nav">
+        <button class="btn outline small" type="button" id="prevChEnd" data-chapternav="-1" ${prevDest?"":"disabled"}>← 이전 장</button>
+        <button class="btn outline small" type="button" id="nextChEnd" data-chapternav="1" ${nextDest?"":"disabled"}>다음 장 →</button>
+        <button class="btn outline small" type="button" id="chapterToStart">본문 처음으로</button>
+      </div>
     </div>
     <div class="bible-note">
       <div class="field">
@@ -2163,8 +2217,13 @@ function paintChapter(bookName, chapterNum, focusVerse){
       <button class="btn gold small" type="button" id="saveNoteBtn">메모 저장</button>
     </div>`;
   document.getElementById("modalClose").addEventListener("click",()=>{ stopTTS(); requestCloseModal(); });
-  document.getElementById("prevCh").addEventListener("click",()=>{ if(chapterNum>1) openChapterViewModal(bookName, chapterNum-1); });
-  document.getElementById("nextCh").addEventListener("click",()=>{ if(chapterNum<maxCh) openChapterViewModal(bookName, chapterNum+1); });
+  document.querySelectorAll("#modalBody [data-chapternav]").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      goNeighborChapter(bookName, chapterNum, Number(btn.getAttribute("data-chapternav")));
+    });
+  });
+  const chapterToStart = document.getElementById("chapterToStart");
+  if(chapterToStart) chapterToStart.addEventListener("click", ()=> scrollChapterViewToTop());
   const ttsBtn = document.getElementById("ttsBtn");
   const ttsStopBtn = document.getElementById("ttsStopBtn");
   if(canRead) ttsBtn.addEventListener("click",()=> toggleTTS(bookName, chapterNum, ttsBtn));
@@ -2378,7 +2437,7 @@ function installVerseLongPress(){
   });
 }
 async function openChapterViewModal(bookName, chapterNum, focusVerse){
-  if(isFormDirty() && !confirm("저장하지 않은 메모가 있어요. 저장하지 않고 다른 장을 열까요?")) return;
+  if(isFormDirty() && !confirm("저장하지 않은 메모가 있어요. 저장하지 않고 다른 장을 열까요?")) return false;
   const seq = ++chapterViewSeq;
   stopTTS();
   cancelVerseGesture();
@@ -2392,9 +2451,10 @@ async function openChapterViewModal(bookName, chapterNum, focusVerse){
     try{ await loadBibleBook(bookName); }
     catch(e){}
   }
-  if(seq!==chapterViewSeq) return;
-  if(!document.getElementById("modalBackdrop").classList.contains("open")) return;
+  if(seq!==chapterViewSeq) return false;
+  if(!document.getElementById("modalBackdrop").classList.contains("open")) return false;
   paintChapter(bookName, chapterNum, focusVerse);
+  return true;
 }
 const BIBLE_SEARCH_PAGE = (typeof BibleSearch !== "undefined" && BibleSearch.PAGE_SIZE) || 100;
 let bibleSearch = {
