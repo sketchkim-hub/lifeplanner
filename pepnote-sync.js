@@ -1,0 +1,826 @@
+/* 펩노트(pepnote-jsq)로 캘린더를 한 방향 전송합니다.
+   라이프플래너 -> 펩노트만 쓰고, 펩노트 파일은 바꾸지 않아요.
+   월간 days / 주간 events·dolist 안에서 [LP] 줄과 lp_ 일정만 갈아끼우고
+   사용자가 펩노트에 직접 적은 글은 그대로 둡니다.
+   문서 모양은 { data: JSON 문자열, updatedAt: 밀리초 } 두 칸만 허용해요.
+   브라우저 스크립트와 Node 테스트가 같은 함수를 씁니다.
+*/
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.PepnoteSync = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const PEP_CONFIG = {
+    apiKey: "AIzaSyDFGYoUlLIbQoE7mREJk6vF2wcAya1zOM4",
+    authDomain: "pepnote-jsq.firebaseapp.com",
+    projectId: "pepnote-jsq",
+    storageBucket: "pepnote-jsq.firebasestorage.app",
+    messagingSenderId: "691022123397",
+    appId: "1:691022123397:web:a24e276d69ab00539334ec"
+  };
+  const PEP_URL = "https://pepnote-jsq.web.app";
+  const LP_PREFIX = "[LP] ";
+  const EVENT_COLOR = "#5c6f52";
+  const YEAR_MIN = 2020;
+  const YEAR_MAX = 2039;
+  const MAX_DATA_BYTES = 100000;
+  const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const DEBOUNCE_MS = 700;
+  const NATIVE_NOTE = "Google 연동은 지금 웹 버전에서만 지원해요. 브라우저에서 라이프플래너를 열어 주세요. 펩노트 메뉴는 앱에서도 열 수 있어요.";
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function parseDate(dateStr) {
+    if (typeof dateStr !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+    const y = Number(dateStr.slice(0, 4));
+    const m = Number(dateStr.slice(5, 7));
+    const d = Number(dateStr.slice(8, 10));
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const utc = new Date(Date.UTC(y, m - 1, d));
+    if (utc.getUTCFullYear() !== y || utc.getUTCMonth() !== m - 1 || utc.getUTCDate() !== d) return null;
+    return { y: y, m: m, d: d, utc: utc };
+  }
+
+  function formatUtc(dt) {
+    return dt.getUTCFullYear() + "-" + pad2(dt.getUTCMonth() + 1) + "-" + pad2(dt.getUTCDate());
+  }
+
+  /* YYYY-MM-DD 달력 날짜로만 계산해요. new Date("YYYY-MM-DD")는 UTC라
+     시간대에 따라 하루가 밀릴 수 있어서 쓰지 않아요. */
+  function sundayWeekId(dateStr) {
+    const p = parseDate(dateStr);
+    if (!p) return "";
+    const sun = new Date(p.utc.getTime());
+    sun.setUTCDate(sun.getUTCDate() - sun.getUTCDay());
+    return formatUtc(sun);
+  }
+
+  function jsWeekday(dateStr) {
+    const p = parseDate(dateStr);
+    if (!p) return -1;
+    return p.utc.getUTCDay();
+  }
+
+  /* JS getDay()의 일요일 0을, 보안 규칙에서 쓰는 일요일 7로 맞춰요.
+     월~토는 1~6으로 같아요. */
+  function firestoreWeekday(dateStr) {
+    const js = jsWeekday(dateStr);
+    if (js < 0) return -1;
+    return js === 0 ? 7 : js;
+  }
+
+  function dayKey(dateStr) {
+    const js = jsWeekday(dateStr);
+    return js < 0 ? "" : DAY_KEYS[js];
+  }
+
+  function monthId(dateStr) {
+    return parseDate(dateStr) ? dateStr.slice(0, 7) : "";
+  }
+
+  function yearInRange(year) {
+    return year >= YEAR_MIN && year <= YEAR_MAX;
+  }
+
+  function datesInMonth(year, monthIndex) {
+    const y = Number(year);
+    const m = Number(monthIndex);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || m < 0 || m > 11) return [];
+    const n = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const out = [];
+    const mm = pad2(m + 1);
+    for (let d = 1; d <= n; d++) out.push(y + "-" + mm + "-" + pad2(d));
+    return out;
+  }
+
+  function toMinutes(time) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(typeof time === "string" ? time.trim() : "");
+    if (!m) return -1;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (h < 0 || h > 23 || min < 0 || min > 59) return -1;
+    return h * 60 + min;
+  }
+
+  function fmtMinutes(mins) {
+    return pad2(Math.floor(mins / 60)) + ":" + pad2(mins % 60);
+  }
+
+  function normalizeTime(time) {
+    const mins = toMinutes(time);
+    return mins < 0 ? "" : fmtMinutes(mins);
+  }
+
+  function plusOneHour(time) {
+    const mins = toMinutes(time);
+    if (mins < 0) return "";
+    const end = mins + 60;
+    if (end >= 24 * 60) return "23:59";
+    return fmtMinutes(end);
+  }
+
+  function oneLine(text) {
+    if (typeof text !== "string") return "";
+    return text.replace(/\s+/g, " ").trim();
+  }
+
+  function utf8Length(s) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s).length;
+    return unescape(encodeURIComponent(s)).length;
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch];
+    });
+  }
+
+  function clone(obj) {
+    if (obj == null) return {};
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function mergeMarkedText(existing, lpLines) {
+    if (existing != null && typeof existing !== "string") return existing;
+    const raw = typeof existing === "string" ? existing.replace(/\r\n/g, "\n") : "";
+    const kept = raw === "" ? [] : raw.split("\n").filter(function (line) {
+      return line.indexOf(LP_PREFIX) !== 0;
+    });
+    const next = kept.slice();
+    (lpLines || []).forEach(function (line) {
+      if (typeof line === "string" && line.indexOf(LP_PREFIX) === 0 && line.trim() !== LP_PREFIX.trim()) next.push(line);
+    });
+    while (next.length && next[0].trim() === "") next.shift();
+    while (next.length && next[next.length - 1].trim() === "") next.pop();
+    if (!next.some(function (line) { return line.trim() !== ""; })) return "";
+    return next.join("\n");
+  }
+
+  function eventLines(events) {
+    const list = (events || []).slice().sort(function (a, b) {
+      const ta = normalizeTime(a && a.time) || "99:99";
+      const tb = normalizeTime(b && b.time) || "99:99";
+      if (ta !== tb) return ta < tb ? -1 : 1;
+      return oneLine(a && a.title).localeCompare(oneLine(b && b.title), "ko");
+    });
+    const lines = [];
+    list.forEach(function (ev) {
+      const title = oneLine(ev && ev.title);
+      if (!title) return;
+      const time = normalizeTime(ev && ev.time);
+      lines.push(time ? LP_PREFIX + time + " " + title : LP_PREFIX + title);
+    });
+    return lines;
+  }
+
+  function memoLines(memo) {
+    const body = typeof memo === "string" ? memo.replace(/\r\n/g, "\n") : "";
+    const out = [];
+    body.split("\n").forEach(function (line) {
+      const t = line.trim();
+      if (!t) return;
+      out.push(LP_PREFIX + "메모: " + t.replace(/\s+/g, " "));
+    });
+    return out;
+  }
+
+  function monthLines(source) {
+    return eventLines(source && source.events).concat(memoLines(source && source.memo));
+  }
+
+  function todoLines(todos) {
+    const out = [];
+    (todos || []).forEach(function (t) {
+      const title = oneLine(t && t.title);
+      if (!title) return;
+      const box = t && t.status === "done" ? "☑" : "☐";
+      out.push(LP_PREFIX + box + " " + title);
+    });
+    return out;
+  }
+
+  function timedEvents(source, dateStr) {
+    const day = dayKey(dateStr);
+    if (!day) return [];
+    const out = [];
+    (source && source.events || []).forEach(function (ev) {
+      const title = oneLine(ev && ev.title);
+      const start = normalizeTime(ev && ev.time);
+      if (!title || !start || !ev || ev.id == null || String(ev.id) === "") return;
+      const end = plusOneHour(start);
+      if (!end || toMinutes(end) <= toMinutes(start)) return;
+      out.push({
+        id: "lp_" + dateStr + "_" + String(ev.id),
+        day: day,
+        start: start,
+        end: end,
+        text: title.slice(0, 200),
+        color: EVENT_COLOR
+      });
+    });
+    return out;
+  }
+
+  function upsertWeekEvents(existing, dateStr, incoming) {
+    const prefix = "lp_" + dateStr + "_";
+    const list = Array.isArray(existing) ? existing : [];
+    const byId = {};
+    (incoming || []).forEach(function (ev) { byId[ev.id] = ev; });
+    const seen = {};
+    const out = [];
+    list.forEach(function (ev) {
+      const id = ev && typeof ev.id === "string" ? ev.id : "";
+      if (id.indexOf(prefix) !== 0) {
+        out.push(ev);
+        return;
+      }
+      if (byId[id]) {
+        out.push(byId[id]);
+        seen[id] = true;
+      }
+    });
+    (incoming || []).forEach(function (ev) {
+      if (!seen[ev.id]) out.push(ev);
+    });
+    return out;
+  }
+
+  function readSource(state, dateStr) {
+    const entries = state && state.dailyEntries ? state.dailyEntries : {};
+    const entry = entries[dateStr] || {};
+    const memos = state && state.dayMemos ? state.dayMemos : {};
+    const memoRaw = memos[dateStr];
+    let memo = "";
+    if (typeof memoRaw === "string") memo = memoRaw;
+    else if (memoRaw && typeof memoRaw.text === "string") memo = memoRaw.text;
+    return {
+      events: Array.isArray(entry.events) ? entry.events : [],
+      todos: Array.isArray(entry.todos) ? entry.todos : [],
+      memo: memo
+    };
+  }
+
+  function stateFromSource(dateStr, source) {
+    const src = source || {};
+    return {
+      dailyEntries: {
+        [dateStr]: {
+          events: src.events || [],
+          todos: src.todos || []
+        }
+      },
+      dayMemos: { [dateStr]: { text: src.memo || "" } }
+    };
+  }
+
+  function applyDatesToMonth(obj, dates, state) {
+    if (!obj.days || typeof obj.days !== "object" || Array.isArray(obj.days)) obj.days = {};
+    dates.forEach(function (dateStr) {
+      const day = String(Number(dateStr.slice(8, 10)));
+      const prev = obj.days[day];
+      if (prev != null && typeof prev !== "string") return;
+      const merged = mergeMarkedText(typeof prev === "string" ? prev : "", monthLines(readSource(state, dateStr)));
+      if (merged === "" && (prev == null || prev === "")) {
+        if (prev === undefined) return;
+        obj.days[day] = "";
+        return;
+      }
+      obj.days[day] = merged;
+    });
+    return obj;
+  }
+
+  function applyDatesToWeek(obj, dates, state) {
+    dates.forEach(function (dateStr) {
+      const src = readSource(state, dateStr);
+      const incoming = timedEvents(src, dateStr);
+      const prefix = "lp_" + dateStr + "_";
+      const had = Array.isArray(obj.events);
+      const hadLp = had && obj.events.some(function (ev) {
+        return ev && typeof ev.id === "string" && ev.id.indexOf(prefix) === 0;
+      });
+      if (had || incoming.length || hadLp) {
+        obj.events = upsertWeekEvents(had ? obj.events : [], dateStr, incoming);
+      }
+      const lines = todoLines(src.todos);
+      const key = dayKey(dateStr);
+      if (!key) return;
+      const dolistOk = obj.dolist && typeof obj.dolist === "object" && !Array.isArray(obj.dolist);
+      if (dolistOk && obj.dolist[key] != null && typeof obj.dolist[key] !== "string") return;
+      const prev = dolistOk && typeof obj.dolist[key] === "string" ? obj.dolist[key] : "";
+      const hadText = dolistOk && typeof obj.dolist[key] === "string";
+      if (!lines.length && !hadText) return;
+      if (!dolistOk) obj.dolist = {};
+      obj.dolist[key] = mergeMarkedText(prev, lines);
+    });
+    return obj;
+  }
+
+  function applyMonthDay(monthObj, dateStr, source) {
+    const obj = clone(monthObj);
+    applyDatesToMonth(obj, [dateStr], stateFromSource(dateStr, source));
+    return obj;
+  }
+
+  function applyWeekDay(weekObj, dateStr, source) {
+    const obj = clone(weekObj);
+    applyDatesToWeek(obj, [dateStr], stateFromSource(dateStr, source));
+    return obj;
+  }
+
+  function groupSyncDates(dates) {
+    const months = {};
+    const weeks = {};
+    const seen = {};
+    (dates || []).forEach(function (dateStr) {
+      if (seen[dateStr]) return;
+      const p = parseDate(dateStr);
+      if (!p) return;
+      seen[dateStr] = true;
+      if (yearInRange(p.y)) {
+        const mid = dateStr.slice(0, 7);
+        if (!months[mid]) months[mid] = [];
+        months[mid].push(dateStr);
+      }
+      const wid = sundayWeekId(dateStr);
+      const wy = Number(wid.slice(0, 4));
+      if (yearInRange(wy) && jsWeekday(wid) === 0 && firestoreWeekday(wid) === 7) {
+        if (!weeks[wid]) weeks[wid] = [];
+        weeks[wid].push(dateStr);
+      }
+    });
+    return { months: months, weeks: weeks };
+  }
+
+  function parseStored(docData) {
+    if (!docData || typeof docData !== "object") return { ok: true, value: {} };
+    if (docData.data == null || docData.data === "") return { ok: true, value: {} };
+    if (typeof docData.data !== "string") return { ok: false, value: null };
+    try {
+      const value = JSON.parse(docData.data);
+      if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: true, value: {} };
+      return { ok: true, value: value };
+    } catch (e) {
+      return { ok: false, value: null };
+    }
+  }
+
+  function buildPayload(obj, nowMs) {
+    let data;
+    try {
+      data = JSON.stringify(obj == null ? {} : obj);
+    } catch (e) {
+      return null;
+    }
+    if (typeof data !== "string" || utf8Length(data) > MAX_DATA_BYTES) return null;
+    const updatedAt = typeof nowMs === "number" ? nowMs : Date.now();
+    if (!Number.isFinite(updatedAt)) return null;
+    return { data: data, updatedAt: updatedAt };
+  }
+
+  function explainError(err, where) {
+    const code = (err && err.code) || "";
+    const msg = (err && err.message) || "";
+    const host = (typeof location !== "undefined" && location.hostname) ? location.hostname : "sketchkim-hub.github.io";
+    if (code === "auth/unauthorized-domain") {
+      const proj = where === "life" ? "deungbul-app" : "pepnote-jsq";
+      return "이 주소(" + host + ")는 " + proj + "의 승인된 도메인이 아니에요. Firebase 콘솔 → Authentication → Settings → Authorized domains에 추가해 주세요. GitHub Pages는 sketchkim-hub.github.io 입니다.";
+    }
+    if (code === "auth/operation-not-allowed" && where === "pep") {
+      return "펩노트(pepnote-jsq)에서 Google 로그인이 꺼져 있어요. Firebase 콘솔 → pepnote-jsq → Authentication → Sign-in method에서 Google을 켜 주세요.";
+    }
+    if (code === "auth/operation-not-allowed") {
+      return "라이프플래너(deungbul-app)에서 Google 로그인이 꺼져 있어요. Firebase 콘솔 → deungbul-app → Authentication → Sign-in method에서 Google을 사용 설정해 주세요.";
+    }
+    if (code === "auth/popup-blocked") return "로그인 팝업이 차단됐어요. 브라우저 주소창에서 팝업을 허용한 뒤 다시 눌러 주세요.";
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return "로그인 창이 닫혀서 연결하지 않았어요.";
+    if (code === "auth/network-request-failed") return "네트워크 연결을 확인해 주세요.";
+    if (code === "auth/account-exists-with-different-credential" || code === "auth/email-already-in-use") {
+      return "이 이메일은 라이프플래너에 비밀번호로 이미 가입되어 있어요. 이메일로 로그인해 주세요. 펩노트 Google 연결은 그대로 둘 수 있어요.";
+    }
+    if (code === "auth/operation-not-supported-in-this-environment" || code === "auth/web-storage-unsupported") {
+      return NATIVE_NOTE;
+    }
+    if (code === "permission-denied" || /app\s*check/i.test(code) || /app\s*check/i.test(msg)) {
+      return "펩노트에 저장하지 못했어요. Google 계정의 이메일이 인증됐는지 확인해 주세요. App Check나 보안 규칙에 막혔다면 pepnote-jsq 콘솔의 Firestore 설정을 확인해 주세요.";
+    }
+    if (code === "unauthenticated") return "펩노트에 연결되지 않았어요. Google로 펩노트 연결을 먼저 해 주세요.";
+    if (code === "pep/not-verified") return "펩노트에 로그인됐지만 이메일이 인증되지 않았어요. Google 계정으로 다시 연결해 주세요.";
+    if (code === "pep/too-large") return "기록이 너무 길어 펩노트에 넣지 못했어요. 한 문서는 10만 바이트를 넘길 수 없어요.";
+    if (code === "pep/bad-json") return "펩노트에 있는 기록을 읽지 못해 덮어쓰지 않았어요.";
+    if (code === "unavailable" || code === "deadline-exceeded") return "펩노트 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.";
+    return "펩노트 연동 중 문제가 생겼어요" + (code ? " (" + code + ")" : "") + ". 잠시 후 다시 시도해 주세요.";
+  }
+
+  let hooks = null;
+  let pepAuth = null;
+  let pepDb = null;
+  let pepListening = false;
+  let baseline = null;
+  let lifeWasIn = false;
+  let dirty = new Set();
+  let timer = null;
+  let chain = Promise.resolve();
+  let busy = false;
+  let lastMessage = "";
+
+  function isNative() {
+    try {
+      if (typeof navigator !== "undefined" && navigator.userAgent && navigator.userAgent.indexOf("LifePlannerCapacitor") !== -1) return true;
+      const cap = typeof window !== "undefined" ? window.Capacitor : null;
+      if (cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) return true;
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  function lifeUser() {
+    return hooks && hooks.lifeAuth ? hooks.lifeAuth.currentUser : null;
+  }
+
+  function canWrite() {
+    const user = pepAuth && pepAuth.currentUser;
+    return !!(user && user.emailVerified === true);
+  }
+
+  function fingerprint(state) {
+    const out = {};
+    const entries = state && state.dailyEntries ? state.dailyEntries : {};
+    const memos = state && state.dayMemos ? state.dayMemos : {};
+    const keys = Object.keys(entries).concat(Object.keys(memos));
+    const seen = {};
+    keys.forEach(function (date) {
+      if (seen[date]) return;
+      seen[date] = true;
+      const e = entries[date] || {};
+      const memoRaw = memos[date];
+      const text = typeof memoRaw === "string" ? memoRaw : (memoRaw && typeof memoRaw.text === "string" ? memoRaw.text : "");
+      out[date] = JSON.stringify({
+        events: (e.events || []).map(function (ev) {
+          return { id: ev && ev.id, time: ev && ev.time || "", title: ev && ev.title || "" };
+        }),
+        todos: (e.todos || []).map(function (t) {
+          return { id: t && t.id, title: t && t.title || "", status: t && t.status || "" };
+        }),
+        memo: text || ""
+      });
+    });
+    return out;
+  }
+
+  function showMessage(text) {
+    lastMessage = text || "";
+    if (typeof document === "undefined") return;
+    const authScreen = document.getElementById("authScreen");
+    const authErr = document.getElementById("authError");
+    const onLogin = authScreen && authScreen.style.display !== "none";
+    if (onLogin && authErr) {
+      authErr.style.color = "";
+      authErr.textContent = lastMessage;
+    }
+    document.querySelectorAll("[data-pep-msg]").forEach(function (el) {
+      el.hidden = !lastMessage;
+      el.textContent = lastMessage;
+    });
+    const note = document.getElementById("googleSignInNote");
+    if (note && (isNative() || lastMessage)) {
+      note.hidden = !lastMessage && !isNative();
+      if (lastMessage) note.textContent = lastMessage;
+    }
+    if (!onLogin && hooks && typeof hooks.showToast === "function" && lastMessage) hooks.showToast(lastMessage);
+  }
+
+  function statusHtml() {
+    const native = isNative();
+    const user = pepAuth && pepAuth.currentUser;
+    const msg = lastMessage
+      ? '<div class="pep-sync-msg" data-pep-msg>' + escapeHtml(lastMessage) + "</div>"
+      : '<div class="pep-sync-msg" data-pep-msg hidden></div>';
+    if (!user) {
+      const note = native
+        ? '<p class="pep-sync-note">' + escapeHtml(NATIVE_NOTE) + "</p>"
+        : "";
+      const btn = native
+        ? ""
+        : '<div class="pep-sync-actions"><button type="button" class="btn outline small" data-pep-connect>Google로 펩노트 연결</button></div>';
+      return '<div class="pep-sync" data-pep-sync><div class="pep-sync-text">펩노트 연결 (Google)</div>' + btn + note + msg + "</div>";
+    }
+    const email = user.email || "Google 계정";
+    const verified = user.emailVerified === true ? "" : " · 이메일 인증 필요";
+    return '<div class="pep-sync" data-pep-sync>' +
+      '<div class="pep-sync-text">펩노트 연결됨 (' + escapeHtml(email) + ")" + verified + "</div>" +
+      '<div class="pep-sync-actions">' +
+      '<button type="button" class="btn gold small" data-pep-sync-now>지금 동기화</button>' +
+      '<button type="button" class="btn outline small" data-pep-month>이번 달 동기화</button>' +
+      '<button type="button" class="btn ghost small" data-pep-disconnect>연결 해제</button>' +
+      "</div>" + msg + "</div>";
+  }
+
+  function bindHost(root) {
+    if (typeof document === "undefined") return;
+    const scope = root || document;
+    scope.querySelectorAll("[data-pep-sync]").forEach(function (box) {
+      if (box.dataset.pepBound) return;
+      box.dataset.pepBound = "1";
+      const connect = box.querySelector("[data-pep-connect]");
+      if (connect) connect.addEventListener("click", function () { connectGoogle(); });
+      const now = box.querySelector("[data-pep-sync-now]");
+      if (now) now.addEventListener("click", function () { syncVisibleMonth(); });
+      const month = box.querySelector("[data-pep-month]");
+      if (month) month.addEventListener("click", function () { syncVisibleMonth(); });
+      const off = box.querySelector("[data-pep-disconnect]");
+      if (off) off.addEventListener("click", function () { disconnect(); });
+    });
+  }
+
+  function refreshBars() {
+    if (typeof document === "undefined") return;
+    document.querySelectorAll("[data-pep-sync]").forEach(function (box) {
+      const holder = document.createElement("div");
+      holder.innerHTML = statusHtml();
+      const next = holder.firstElementChild;
+      if (next && box.parentNode) box.parentNode.replaceChild(next, box);
+    });
+    bindHost(document);
+  }
+
+  function ensure() {
+    if (pepAuth) return Promise.resolve(pepAuth);
+    const firebase = (hooks && hooks.firebase) || (typeof window !== "undefined" ? window.firebase : null);
+    if (!firebase || typeof firebase.initializeApp !== "function") return Promise.resolve(null);
+    const apps = firebase.apps || [];
+    let app = null;
+    for (let i = 0; i < apps.length; i++) {
+      if (apps[i] && apps[i].name === "pep") { app = apps[i]; break; }
+    }
+    if (!app) app = firebase.initializeApp(PEP_CONFIG, "pep");
+    pepAuth = app.auth();
+    pepDb = app.firestore();
+    try { pepAuth.languageCode = "ko"; } catch (e) { /* ignore */ }
+    if (!pepListening) {
+      pepListening = true;
+      pepAuth.onAuthStateChanged(function () {
+        refreshBars();
+        if (canWrite() && dirty.size) flushDirty();
+      });
+    }
+    return Promise.resolve(pepAuth);
+  }
+
+  function enqueue(fn) {
+    chain = chain.then(fn, fn);
+    return chain;
+  }
+
+  function commitDoc(coll, id, mutate) {
+    const user = pepAuth && pepAuth.currentUser;
+    if (!user || user.emailVerified !== true) {
+      const err = new Error("not-verified");
+      err.code = user ? "pep/not-verified" : "unauthenticated";
+      return Promise.reject(err);
+    }
+    const ref = pepDb.collection("users").doc(user.uid).collection(coll).doc(id);
+    return pepDb.runTransaction(function (tx) {
+      return tx.get(ref).then(function (snap) {
+        let obj = {};
+        if (snap.exists) {
+          const parsed = parseStored(snap.data() || {});
+          if (!parsed.ok) {
+            const err = new Error("bad-json");
+            err.code = "pep/bad-json";
+            throw err;
+          }
+          obj = parsed.value;
+        }
+        mutate(obj);
+        const payload = buildPayload(obj, Date.now());
+        if (!payload) {
+          const err = new Error("too-large");
+          err.code = "pep/too-large";
+          throw err;
+        }
+        tx.set(ref, payload);
+      });
+    });
+  }
+
+  function syncDates(dateList, opts) {
+    opts = opts || {};
+    return enqueue(function () {
+      if (!canWrite()) {
+        const err = new Error("not-verified");
+        err.code = pepAuth && pepAuth.currentUser ? "pep/not-verified" : "unauthenticated";
+        if (opts.manual) showMessage(explainError(err));
+        return Promise.resolve();
+      }
+      const state = hooks && hooks.getState ? hooks.getState() : { dailyEntries: {}, dayMemos: {} };
+      const grouped = groupSyncDates(dateList);
+      const jobs = [];
+      Object.keys(grouped.months).forEach(function (id) {
+        const dates = grouped.months[id];
+        jobs.push(function () {
+          return commitDoc("months", id, function (obj) { applyDatesToMonth(obj, dates, state); });
+        });
+      });
+      Object.keys(grouped.weeks).forEach(function (id) {
+        const dates = grouped.weeks[id];
+        jobs.push(function () {
+          return commitDoc("weeks", id, function (obj) { applyDatesToWeek(obj, dates, state); });
+        });
+      });
+      if (!jobs.length) {
+        if (opts.manual) showMessage("2020년부터 2039년 사이의 날짜만 펩노트로 보낼 수 있어요.");
+        return Promise.resolve();
+      }
+      let p = Promise.resolve();
+      jobs.forEach(function (job) { p = p.then(job); });
+      return p.then(function () {
+        lastMessage = "";
+        refreshBars();
+        if (opts.manual && hooks && typeof hooks.showToast === "function") hooks.showToast("펩노트로 일정을 보냈어요.");
+      }, function (err) {
+        showMessage(explainError(err));
+      });
+    });
+  }
+
+  function syncVisibleMonth() {
+    const ui = hooks && hooks.getUi ? hooks.getUi() : {};
+    return syncDates(datesInMonth(ui.calYear, ui.calMonth), { manual: true });
+  }
+
+  function connectGoogle() {
+    if (busy) return Promise.resolve();
+    if (isNative()) {
+      showMessage(NATIVE_NOTE);
+      refreshBars();
+      return Promise.resolve();
+    }
+    busy = true;
+    const already = !!lifeUser();
+    return ensure().then(function () {
+      if (!pepAuth || !hooks || !hooks.firebase) throw Object.assign(new Error("firebase"), { code: "pep/no-sdk" });
+      const provider = new hooks.firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      return pepAuth.signInWithPopup(provider);
+    }).then(function (pepResult) {
+      if (already || !hooks.lifeAuth) return pepResult;
+      const cred = pepResult && pepResult.credential;
+      const lifeProvider = new hooks.firebase.auth.GoogleAuthProvider();
+      lifeProvider.setCustomParameters({ prompt: "select_account" });
+      const fallback = function (err) {
+        const code = err && err.code;
+        if (code === "auth/account-exists-with-different-credential" || code === "auth/email-already-in-use" || code === "auth/credential-already-in-use") {
+          showMessage(explainError(err, "life"));
+          return pepResult;
+        }
+        return hooks.lifeAuth.signInWithPopup(lifeProvider).catch(function (err2) {
+          showMessage("펩노트에는 연결됐어요. 라이프플래너는 이메일로 로그인하거나 Google 로그인을 다시 눌러 주세요. " + explainError(err2, "life"));
+          return pepResult;
+        });
+      };
+      if (cred) return hooks.lifeAuth.signInWithCredential(cred).catch(fallback);
+      return hooks.lifeAuth.signInWithPopup(lifeProvider).catch(fallback);
+    }).then(function () {
+      const user = pepAuth && pepAuth.currentUser;
+      if (user && user.emailVerified === true) {
+        if (!lastMessage && already && hooks && typeof hooks.showToast === "function") hooks.showToast("펩노트에 연결했어요.");
+      } else if (user && !lastMessage) {
+        showMessage(explainError({ code: "pep/not-verified" }));
+      }
+    }).catch(function (err) {
+      if (err && err.code === "auth/popup-closed-by-user") {
+        showMessage(explainError(err, "pep"));
+        return;
+      }
+      showMessage(explainError(err, "pep"));
+    }).then(function () {
+      busy = false;
+      refreshBars();
+    }, function () {
+      busy = false;
+      refreshBars();
+    });
+  }
+
+  function disconnect() {
+    if (!pepAuth) {
+      refreshBars();
+      return Promise.resolve();
+    }
+    return pepAuth.signOut().then(function () {
+      lastMessage = "";
+      if (hooks && typeof hooks.showToast === "function") hooks.showToast("펩노트 연결을 해제했어요.");
+      refreshBars();
+    }, function (err) {
+      showMessage(explainError(err, "pep"));
+    });
+  }
+
+  function takeBaseline() {
+    lifeWasIn = true;
+    if (!hooks || typeof hooks.getState !== "function") {
+      baseline = {};
+      return baseline;
+    }
+    baseline = fingerprint(hooks.getState());
+    return baseline;
+  }
+
+  function onSaved() {
+    if (!baseline || !hooks || typeof hooks.getState !== "function") return;
+    const next = fingerprint(hooks.getState());
+    const dates = [];
+    const seen = {};
+    Object.keys(baseline).concat(Object.keys(next)).forEach(function (date) {
+      if (seen[date]) return;
+      seen[date] = true;
+      if (baseline[date] !== next[date]) dates.push(date);
+    });
+    baseline = next;
+    if (!dates.length) return;
+    dates.forEach(function (d) { dirty.add(d); });
+    clearTimeout(timer);
+    timer = setTimeout(flushDirty, DEBOUNCE_MS);
+  }
+
+  function flushDirty() {
+    if (!canWrite() || !dirty.size) return;
+    const list = Array.from(dirty);
+    dirty.clear();
+    syncDates(list, { manual: false });
+  }
+
+  function onLifeSignedOut() {
+    const shouldDropPep = lifeWasIn;
+    lifeWasIn = false;
+    baseline = null;
+    dirty = new Set();
+    clearTimeout(timer);
+    if (!shouldDropPep || !pepAuth) return;
+    pepAuth.signOut().catch(function () {});
+  }
+
+  function bindLoginButton() {
+    if (typeof document === "undefined") return;
+    const btn = document.getElementById("googleSignIn");
+    if (btn && !btn.dataset.pepBound) {
+      btn.dataset.pepBound = "1";
+      btn.addEventListener("click", function () { connectGoogle(); });
+    }
+    const note = document.getElementById("googleSignInNote");
+    if (note && isNative()) {
+      note.hidden = false;
+      note.textContent = NATIVE_NOTE;
+    }
+  }
+
+  function install(nextHooks) {
+    hooks = nextHooks || hooks || {};
+    bindLoginButton();
+  }
+
+  return {
+    PEP_CONFIG: PEP_CONFIG,
+    PEP_URL: PEP_URL,
+    LP_PREFIX: LP_PREFIX,
+    EVENT_COLOR: EVENT_COLOR,
+    YEAR_MIN: YEAR_MIN,
+    YEAR_MAX: YEAR_MAX,
+    MAX_DATA_BYTES: MAX_DATA_BYTES,
+    DAY_KEYS: DAY_KEYS,
+    NATIVE_NOTE: NATIVE_NOTE,
+    sundayWeekId: sundayWeekId,
+    jsWeekday: jsWeekday,
+    firestoreWeekday: firestoreWeekday,
+    dayKey: dayKey,
+    monthId: monthId,
+    datesInMonth: datesInMonth,
+    normalizeTime: normalizeTime,
+    plusOneHour: plusOneHour,
+    mergeMarkedText: mergeMarkedText,
+    monthLines: monthLines,
+    todoLines: todoLines,
+    timedEvents: timedEvents,
+    upsertWeekEvents: upsertWeekEvents,
+    applyMonthDay: applyMonthDay,
+    applyWeekDay: applyWeekDay,
+    groupSyncDates: groupSyncDates,
+    parseStored: parseStored,
+    buildPayload: buildPayload,
+    explainError: explainError,
+    statusHtml: statusHtml,
+    bindHost: bindHost,
+    install: install,
+    ensure: ensure,
+    baseline: takeBaseline,
+    onSaved: onSaved,
+    onLifeSignedOut: onLifeSignedOut,
+    connectGoogle: connectGoogle,
+    disconnect: disconnect,
+    syncVisibleMonth: syncVisibleMonth
+  };
+});

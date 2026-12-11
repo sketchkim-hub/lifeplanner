@@ -119,6 +119,22 @@ input,textarea,select{font-family:inherit;}
   background:var(--navy);color:var(--on-navy);font-weight:600;
   box-shadow:var(--shadow);
 }
+.tab-link{
+  display:inline-flex;align-items:center;gap:5px;
+  text-decoration:none;color:var(--ink-soft);font-family:inherit;cursor:pointer;
+}
+.tab-link svg{display:block;flex:none;}
+.pep-sync{
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+  border:1px solid var(--line);background:var(--paper-deep);
+  border-radius:10px;padding:10px 12px;margin-bottom:14px;
+}
+.pep-sync-text{font-size:13px;font-weight:600;color:var(--navy);flex:1 1 180px;line-height:1.45;}
+.pep-sync-actions{display:flex;flex-wrap:wrap;gap:6px;}
+.pep-sync-msg{flex:1 1 100%;font-size:12.5px;color:var(--brick);line-height:1.5;margin:0;}
+.pep-sync-note{flex:1 1 100%;font-size:12.5px;color:var(--ink-soft);line-height:1.5;margin:0;}
+.auth-or{text-align:center;font-size:12px;color:var(--ink-soft);margin:12px 0 0;}
+.auth-note{font-size:12.5px;color:var(--ink-soft);line-height:1.55;margin:8px 0 0;}
 .panel{display:none;animation:fadein .25s ease;}
 .panel.active{display:block;}
 @keyframes fadein{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:none;}}
@@ -947,6 +963,9 @@ body.pv-open{overflow:hidden;}
     <div class="field"><label>비밀번호</label><input type="password" id="authPw" placeholder="8자 이상" autocomplete="current-password"></div>
     <button class="btn gold" id="authSubmit" style="width:100%;">로그인</button>
     <button class="btn ghost small" id="authResetPw" style="width:100%;margin-top:8px;">비밀번호를 잊으셨나요?</button>
+    <div class="auth-or">또는</div>
+    <button class="btn outline" id="googleSignIn" type="button" style="width:100%;margin-top:8px;">Google로 로그인</button>
+    <p class="auth-note" id="googleSignInNote" hidden></p>
     <div class="auth-error" id="authError"></div>
     <div class="auth-consent" id="authConsent" style="display:none;">
       회원가입을 누르면 <a href="privacy-policy.html" target="_blank" rel="noopener">개인정보처리방침</a>에 동의하는 것으로 봐요.
@@ -991,6 +1010,7 @@ body.pv-open{overflow:hidden;}
 <script src="calendar-holidays-data.js"></script>
 <script src="calendar-holidays.js"></script>
 <script src="calendar-memo.js"></script>
+<script src="pepnote-sync.js"></script>
 <script>
 /* =========================================================
    Firebase 설정
@@ -1343,6 +1363,7 @@ async function persist(prop){
     else if(typeof BibleMarks!=="undefined") patch = BibleMarks.userPatch(prop, state);
     else patch = {[prop]: state[prop]};
     await db.collection("users").doc(currentUser.uid).update(patch);
+    if((prop==="dailyEntries" || prop==="dayMemos") && typeof PepnoteSync!=="undefined") PepnoteSync.onSaved();
   }catch(e){
     showToast(prop==="dayMemos"
       ? "메모는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
@@ -1390,6 +1411,7 @@ async function importDataFromFile(file){
     cacheMemosLocal();
     migrateReadingProgressIfNeeded();
     migrateJournalIfNeeded();
+    if(typeof PepnoteSync!=="undefined") PepnoteSync.onSaved();
     showToast("데이터를 가져왔어요.");
     renderAll();
   }catch(e){ showToast("파일을 읽는 데 실패했어요. 올바른 백업 파일인지 확인해 주세요."); }
@@ -1406,6 +1428,7 @@ async function resetAllData(){
     state = cleared;
     cacheMarksLocal();
     cacheMemosLocal();
+    if(typeof PepnoteSync!=="undefined") PepnoteSync.onSaved();
     try{ await deleteAllPassages(); showToast("모든 데이터를 초기화했어요."); }
     catch(e){ showToast("데이터는 초기화했지만 본문 사진 일부를 지우지 못했어요. 다시 초기화해 주세요."); }
   }catch(e){ showToast("초기화에 실패했어요. 잠시 후 다시 시도해 주세요."); }
@@ -1675,8 +1698,9 @@ const TABS = [
 ];
 function renderTabbar(){
   const bar = document.getElementById("tabbar");
-  bar.innerHTML = TABS.map(t=>`<button class="tab-btn ${ui.tab===t.id?"active":""}" data-tab="${t.id}">${t.label}</button>`).join("");
-  bar.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{ ui.tab=b.dataset.tab; renderAll(); }));
+  const pepLink = `<a class="tab-btn tab-link" href="https://pepnote-jsq.web.app" target="_blank" rel="noopener noreferrer" title="펩노트"><svg class="tab-ico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="4.5" y="3" width="15" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>펩노트</a>`;
+  bar.innerHTML = TABS.map(t=>`<button class="tab-btn ${ui.tab===t.id?"active":""}" data-tab="${t.id}">${t.label}</button>`).join("") + pepLink;
+  bar.querySelectorAll("button[data-tab]").forEach(b=>b.addEventListener("click",()=>{ ui.tab=b.dataset.tab; renderAll(); }));
 }
 
 /* =========================================================
@@ -3636,7 +3660,9 @@ function refreshMemoPanel(dateKey){
 }
 function renderCalendar(){
   const memoDate = ui.calMemoDate || dstr(TODAY);
+  const pep = (typeof PepnoteSync!=="undefined") ? PepnoteSync.statusHtml() : "";
   return `
+  ${pep}
   <div class="card">
     <div class="cal-head">
       <div class="cal-nav">
@@ -3735,6 +3761,7 @@ function bindCalendar(){
   const lp = document.getElementById("listPrev"), ln = document.getElementById("listNext");
   if(lp) lp.addEventListener("click",()=>{ if(ui.listMode==="month") return; shiftListRef(-1); renderAll(); });
   if(ln) ln.addEventListener("click",()=>{ if(ui.listMode==="month") return; shiftListRef(1); renderAll(); });
+  if(typeof PepnoteSync!=="undefined") PepnoteSync.bindHost(document.getElementById("panels"));
   document.querySelectorAll("[data-lcyc]").forEach(b=>b.addEventListener("click",()=>{
     const [dateKey,id] = b.dataset.lcyc.split("|");
     const before = snapshotGamify();
@@ -5770,7 +5797,9 @@ async function saveQuoteFromForm(){
 function renderAccount(){
   const curTheme = (state.settings && state.settings.theme) || "cream";
   const tzMin = (state.settings && typeof state.settings.tzOffsetMinutes==="number") ? state.settings.tzOffsetMinutes : 540;
+  const pep = (typeof PepnoteSync!=="undefined") ? PepnoteSync.statusHtml() : "";
   return `
+  ${pep}
   <div class="card" style="margin-bottom:16px;">
     <div class="section-title">👤 내 계정</div>
     <div class="account-row">
@@ -5853,6 +5882,7 @@ function renderAccount(){
   </div>`;
 }
 function bindAccount(){
+  if(typeof PepnoteSync!=="undefined") PepnoteSync.bindHost(document.getElementById("panels"));
   document.getElementById("logoutBtn").addEventListener("click",()=> auth.signOut());
   const tzMin = (state.settings && typeof state.settings.tzOffsetMinutes==="number") ? state.settings.tzOffsetMinutes : 540;
   const tzSel = document.getElementById("tzSelect");
@@ -6122,12 +6152,25 @@ async function startSession(){
   flushMarkSync();
   flushMemoSync();
   loadAdminQuotes().then(()=>{ if(dataLoaded && (ui.tab==="home"||ui.tab==="quotes")) renderAll(); });
+  if(typeof PepnoteSync!=="undefined"){
+    PepnoteSync.baseline();
+    PepnoteSync.ensure().catch(()=>{});
+  }
   renderAll();
 }
 document.getElementById("dataRetryBtn").addEventListener("click", startSession);
 document.getElementById("dataLogoutBtn").addEventListener("click", ()=> auth.signOut());
 
 bindAuthScreen();
+if(typeof PepnoteSync!=="undefined"){
+  PepnoteSync.install({
+    firebase: firebase,
+    lifeAuth: auth,
+    getState: function(){ return state; },
+    getUi: function(){ return ui; },
+    showToast: showToast
+  });
+}
 installVerseLongPress();
 auth.onAuthStateChanged(async (user)=>{
   document.getElementById("authLoading").style.display = "none";
@@ -6140,6 +6183,7 @@ auth.onAuthStateChanged(async (user)=>{
     await startSession();
   } else {
     currentUser = null;
+    if(typeof PepnoteSync!=="undefined") PepnoteSync.onLifeSignedOut();
     try{ localStorage.removeItem("lp_theme"); }catch(e){}
     showDataStatus("hide");
     document.getElementById("mainApp").style.display = "none";
