@@ -41,6 +41,8 @@ if(t&&t.theme&&t.theme!=="cream"){document.documentElement.setAttribute("data-th
   --on-navy:#F7F1E1;   /* navy 바탕 위 글자 */
   --on-accent:#FFFFFF; /* gold·sage 바탕 버튼 위 글자 */
   --hero:#212B42; --hero-2:#2B3652;
+  --sat:#3A6494;
+  --hol:#B42318;
   --radius:14px;
   --shadow:0 2px 10px rgba(33,27,10,0.08), 0 1px 2px rgba(33,27,10,0.06);
 }
@@ -51,7 +53,7 @@ html[data-theme="sage"]{--paper:#EAF0E6;--paper-deep:#DCE6D5;--card:#FAFCF8;--in
 html[data-theme="sky"]{--paper:#E8F0F7;--paper-deep:#D8E4EF;--card:#FAFCFE;--input:#FCFDFF;--line:#C6D5E3;--ink:#1C2533;--ink-soft:#4A5767;--navy:#1E3350;--navy-soft:#36506F;--gold:#835E27;--gold-soft:#CDB07C;--sage:#45604A;--sage-soft:#77907B;--brick:#8E4038;--on-navy:#F0F5FA;--on-accent:#FFFFFF;--hero:#1E3350;--hero-2:#2A4467;}
 html[data-theme="lavender"]{--paper:#EFEBF5;--paper-deep:#E2DCEC;--card:#FCFBFE;--input:#FDFCFF;--line:#D3CAE2;--ink:#251F2E;--ink-soft:#554E66;--navy:#352A52;--navy-soft:#4E4370;--gold:#835E27;--gold-soft:#CDB07C;--sage:#4A6046;--sage-soft:#7A8F76;--brick:#8C3F45;--on-navy:#F4F1FA;--on-accent:#FFFFFF;--hero:#352A52;--hero-2:#453866;}
 html[data-theme="dark"]{--paper:#14181F;--paper-deep:#1C212B;--card:#212733;--input:#1A1F29;--line:#353D4D;--ink:#E9E6E0;--ink-soft:#AEB3BE;--navy:#DCE3F1;--navy-soft:#BEC7D9;--gold:#D9AE6E;--gold-soft:#A9843F;--sage:#A3BC92;--sage-soft:#7C9070;--brick:#EBA197;--on-navy:#14181F;--on-accent:#14181F;--hero:#262E42;--hero-2:#2B3550;}
-html[data-theme="dark"]{color-scheme:dark;--shadow:0 2px 10px rgba(0,0,0,0.35), 0 1px 2px rgba(0,0,0,0.3);}
+html[data-theme="dark"]{color-scheme:dark;--shadow:0 2px 10px rgba(0,0,0,0.35), 0 1px 2px rgba(0,0,0,0.3);--sat:#9EBFDF;--hol:#F0A8A0;}
 html[data-theme="dark"] body{background-image:none;}
 *{box-sizing:border-box;}
 html,body{margin:0;padding:0;}
@@ -314,23 +316,47 @@ input,textarea,select{font-family:inherit;}
 .cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
 .cal-nav{display:flex;gap:8px;align-items:center;}
 .cal-month{font-family:'Noto Serif KR',serif;font-size:19px;font-weight:700;color:var(--navy);min-width:130px;text-align:center;}
-.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;}
 .cal-dow{text-align:center;font-size:11.5px;color:var(--ink-soft);font-weight:700;padding-bottom:4px;}
+.cal-dow.dow-sun{color:var(--hol);}
+.cal-dow.dow-sat{color:var(--sat);}
 .cal-cell{
-  border:1px solid var(--line);border-radius:9px;background:var(--card);min-height:76px;
-  padding:6px 7px;font-size:11.5px;position:relative;cursor:pointer;transition:background .15s;
+  border:1px solid var(--line);border-radius:9px;background:var(--card);min-height:84px;
+  padding:6px 4px 16px;font-size:11.5px;position:relative;cursor:pointer;transition:background .15s;
+  min-width:0;overflow:hidden;
 }
 .cal-cell:hover{background:var(--paper-deep);}
 .cal-cell.empty{background:transparent;border-color:transparent;cursor:default;}
 .cal-cell.today{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset;}
-.cal-cell .cd-num{font-weight:700;color:var(--navy);}
-.cal-dots{position:absolute;bottom:6px;left:7px;display:flex;gap:3px;}
-.cal-dot{width:5px;height:5px;border-radius:50%;}
+.cal-cell .cd-num{font-weight:700;color:var(--navy);line-height:1.2;}
+.cal-cell .cd-num.hol{color:var(--hol);}
+.cal-cell .cd-num.sat{color:var(--sat);}
+.cal-hol{
+  margin-top:1px;font-size:8px;line-height:1.15;font-weight:700;color:var(--hol);
+  letter-spacing:-0.04em;overflow:hidden;word-break:break-all;max-width:100%;
+}
+.cal-dots{position:absolute;bottom:4px;left:4px;right:4px;display:flex;gap:3px;flex-wrap:wrap;}
+.cal-dot{width:5px;height:5px;border-radius:50%;flex:none;}
 .dot-qt{background:#E8A020;}
 .dot-fel{background:#E53935;}
 .dot-grace{background:#43A047;}
 .dot-event{background:#1E88E5;}
 .dot-todo{background:#8E24AA;}
+.cal-memo-mark{
+  width:6px;height:6px;border-radius:1px;border:1.5px solid var(--navy);box-sizing:border-box;
+  display:inline-block;background:transparent;flex:none;
+}
+.cal-legend{display:flex;gap:10px 14px;margin-top:14px;font-size:11.5px;color:var(--ink-soft);flex-wrap:wrap;align-items:center;}
+.cal-legend-hol{color:var(--hol);font-weight:700;}
+.day-memo-date{font-family:'Noto Serif KR',serif;font-weight:700;color:var(--navy);font-size:15px;}
+.day-memo-hol{color:var(--hol);font-size:12.5px;font-weight:700;margin-top:4px;line-height:1.4;}
+.day-memo-label{display:block;font-size:12.5px;font-weight:600;color:var(--navy-soft);margin:10px 0 5px;}
+.day-memo textarea{
+  width:100%;max-width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;
+  padding:9px 11px;font-size:16px;background:var(--input);color:var(--ink);min-height:88px;
+  line-height:1.6;resize:vertical;font-family:inherit;
+}
+.day-memo-actions{display:flex;justify-content:flex-end;margin-top:8px;}
 
 /* ---------- 일정 / 할일 ---------- */
 .list-nav{display:flex;align-items:center;gap:10px;margin:10px 0 14px;}
@@ -813,10 +839,13 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
   .chapter-read-nav{flex:1 1 100%;margin-left:0;justify-content:flex-start;min-width:0;}
 
   .cal-grid{gap:4px;}
-  .cal-cell{min-height:58px;padding:5px 5px;font-size:10.5px;border-radius:7px;}
+  .cal-cell{min-height:64px;padding:4px 3px 14px;font-size:10.5px;border-radius:7px;}
   .cal-dow{font-size:10px;}
-  .cal-dots{gap:2px;bottom:4px;left:5px;}
+  .cal-hol{font-size:7.5px;}
+  .cal-dots{gap:2px;bottom:3px;left:3px;right:3px;}
   .cal-dot{width:4px;height:4px;}
+  .cal-memo-mark{width:5px;height:5px;}
+  .cal-legend{gap:8px 10px;font-size:11px;}
   .cal-month{font-size:16.5px;min-width:0;}
   .cal-nav{gap:4px;}
 
@@ -842,7 +871,7 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
 
 @media(max-width:380px){
   .stat{flex:1 1 100%;}
-  .cal-cell{min-height:50px;}
+  .cal-cell{min-height:58px;}
   .brand-sub{display:none;}
 }
 /* 본문(페세지) 사진 */
@@ -959,6 +988,9 @@ body.pv-open{overflow:hidden;}
 <script src="bible-search.js"></script>
 <script src="bible-marks.js"></script>
 <script src="bible-nav.js"></script>
+<script src="calendar-holidays-data.js"></script>
+<script src="calendar-holidays.js"></script>
+<script src="calendar-memo.js"></script>
 <script>
 /* =========================================================
    Firebase 설정
@@ -1131,7 +1163,9 @@ function defaultState(){
   bibleText: {},
   testLog: [],
   settings: {tzOffsetMinutes: 540},
-  gamifyCounts: {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0}
+  gamifyCounts: {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0},
+  dayMemos: {},
+  dayMemosSavedAt: 0
   };
 }
 let state = defaultState();
@@ -1150,6 +1184,7 @@ let recognition = null;
 // 불러오기 실패로 비어 있는 상태가 기존 기록을 덮어쓰지 않게 해요.
 let dataLoaded = false;
 let pendingMarkSync = { highlights:false, reading:false };
+let pendingMemoSync = false;
 
 async function loadAllFromFirestore(){
   if(!currentUser) return false;
@@ -1164,6 +1199,7 @@ async function loadAllFromFirestore(){
     if(snap.exists){
       const d = snap.data() || {};
       const marks = adoptMarks(d);
+      const memos = adoptMemos(d);
       state = {
         readingProgress: marks.reading,
         readingProgressSavedAt: marks.readingSavedAt,
@@ -1178,28 +1214,37 @@ async function loadAllFromFirestore(){
         bibleText: d.bibleText || (d.timothyText ? {"디모데전서": d.timothyText} : {}),
         testLog: d.testLog || [],
         settings: d.settings || {tzOffsetMinutes: 540},
-        gamifyCounts: d.gamifyCounts || {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0}
+        gamifyCounts: d.gamifyCounts || {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0},
+        dayMemos: memos.memos,
+        dayMemosSavedAt: memos.savedAt
       };
       pendingMarkSync = { highlights: marks.uploadHighlights, reading: marks.uploadReading };
+      pendingMemoSync = memos.upload;
     } else {
-      // 최초 로그인: 이 기기에만 있던 형광펜·읽음이 있으면 함께 올리고, 나머지 필드는 비워 둡니다.
+      // 최초 로그인: 이 기기에만 있던 형광펜·읽음·날짜 메모가 있으면 함께 올리고, 나머지 필드는 비워 둡니다.
       const marks = adoptMarks({});
+      const memos = adoptMemos({});
       state = defaultState();
       state.readingProgress = marks.reading;
       state.readingProgressSavedAt = marks.readingSavedAt;
       state.bibleHighlights = marks.highlights;
       state.bibleHighlightsSavedAt = marks.highlightsSavedAt;
+      state.dayMemos = memos.memos;
+      state.dayMemosSavedAt = memos.savedAt;
       await db.collection("users").doc(uid).set({
         email: currentUser.email, createdAt: firebase.firestore.FieldValue.serverTimestamp(), ...state
       });
       pendingMarkSync = { highlights:false, reading:false };
+      pendingMemoSync = false;
       if(!currentUser || currentUser.uid !== uid) return false;
     }
     dataLoaded = true;
     cacheMarksLocal();
+    cacheMemosLocal();
     return true;
   }catch(e){
     state = defaultState();
+    pendingMemoSync = false;
     return false;
   }
 }
@@ -1225,6 +1270,32 @@ function flushMarkSync(){
   pendingMarkSync = { highlights:false, reading:false };
   if(pending.reading) persist("readingProgress");
   if(pending.highlights) persist("bibleHighlights");
+}
+function cacheMemosLocal(){
+  if(typeof CalendarMemo==="undefined") return;
+  const uid = currentUser ? currentUser.uid : CalendarMemo.GUEST_ID;
+  try{
+    CalendarMemo.writeLocal(localStorage, uid, {
+      dayMemos: state.dayMemos,
+      dayMemosSavedAt: state.dayMemosSavedAt
+    });
+  }catch(e){}
+}
+function flushMemoSync(){
+  if(!currentUser || !dataLoaded || !pendingMemoSync) return;
+  pendingMemoSync = false;
+  persist("dayMemos");
+}
+function adoptMemos(remote){
+  const doc = remote && typeof remote==="object" ? remote : {};
+  if(typeof CalendarMemo==="undefined" || !currentUser){
+    const memos = (doc.dayMemos && typeof doc.dayMemos==="object" && !Array.isArray(doc.dayMemos)) ? doc.dayMemos : {};
+    return { memos, savedAt: Number(doc.dayMemosSavedAt) || 0, upload: false };
+  }
+  let local = CalendarMemo.emptyPack();
+  try{ local = CalendarMemo.readLocal(localStorage, currentUser.uid); }catch(e){}
+  const picked = CalendarMemo.pick(doc.dayMemos, doc.dayMemosSavedAt, local.dayMemos, local.dayMemosSavedAt);
+  return { memos: picked.map, savedAt: picked.savedAt, upload: picked.upload };
 }
 function adoptMarks(remote){
   const doc = remote && typeof remote==="object" ? remote : {};
@@ -1252,19 +1323,31 @@ function adoptMarks(remote){
   };
 }
 async function persist(prop){
-  if(!currentUser) return;
-  if(blockedUntilLoaded()) return;
-  if(prop==="bibleHighlights") state.bibleHighlightsSavedAt = Date.now();
-  if(prop==="readingProgress") state.readingProgressSavedAt = Date.now();
-  if(prop==="bibleHighlights" || prop==="readingProgress") cacheMarksLocal();
+  if(prop==="dayMemos"){
+    state.dayMemosSavedAt = Date.now();
+    cacheMemosLocal();
+    // 로그인 전이거나 클라우드를 아직 못 불러왔어도 이 기기 메모는 남긴다.
+    if(!currentUser || !dataLoaded) return;
+  } else {
+    if(!currentUser) return;
+    if(blockedUntilLoaded()) return;
+    if(prop==="bibleHighlights") state.bibleHighlightsSavedAt = Date.now();
+    if(prop==="readingProgress") state.readingProgressSavedAt = Date.now();
+    if(prop==="bibleHighlights" || prop==="readingProgress") cacheMarksLocal();
+  }
   try{
-    // update()는 지정한 필드만 교체해요. 형광펜·읽음도 자기 필드만 올리고,
+    // update()는 지정한 필드만 교체해요. 형광펜·읽음·날짜 메모도 자기 필드만 올리고,
     // 이메일·묵상·기도처럼 다른 기록은 그대로 둡니다.
-    const patch = (typeof BibleMarks!=="undefined")
-      ? BibleMarks.userPatch(prop, state)
-      : {[prop]: state[prop]};
+    let patch;
+    if(prop==="dayMemos" && typeof CalendarMemo!=="undefined") patch = CalendarMemo.userPatch(prop, state);
+    else if(typeof BibleMarks!=="undefined") patch = BibleMarks.userPatch(prop, state);
+    else patch = {[prop]: state[prop]};
     await db.collection("users").doc(currentUser.uid).update(patch);
-  }catch(e){ showToast("저장에 실패했어요. 잠시 후 다시 시도해 주세요."); }
+  }catch(e){
+    showToast(prop==="dayMemos"
+      ? "메모는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
+      : "저장에 실패했어요. 잠시 후 다시 시도해 주세요.");
+  }
 }
 
 /* ---------- 데이터 내보내기 / 가져오기 / 초기화 / 계정 삭제 ---------- */
@@ -1298,10 +1381,13 @@ async function importDataFromFile(file){
       bibleText: d.bibleText || (d.timothyText ? {"디모데전서": d.timothyText} : {}),
       testLog: d.testLog || [],
       settings: d.settings || {tzOffsetMinutes: 540},
-      gamifyCounts: d.gamifyCounts || {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0}
+      gamifyCounts: d.gamifyCounts || {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0},
+      dayMemos: (typeof CalendarMemo!=="undefined") ? CalendarMemo.normalize(d.dayMemos) : (d.dayMemos || {}),
+      dayMemosSavedAt: now
     };
     await db.collection("users").doc(currentUser.uid).update(state);
     cacheMarksLocal();
+    cacheMemosLocal();
     migrateReadingProgressIfNeeded();
     migrateJournalIfNeeded();
     showToast("데이터를 가져왔어요.");
@@ -1315,9 +1401,11 @@ async function resetAllData(){
     const now = Date.now();
     cleared.readingProgressSavedAt = now;
     cleared.bibleHighlightsSavedAt = now;
+    cleared.dayMemosSavedAt = now;
     await db.collection("users").doc(currentUser.uid).update(cleared);
     state = cleared;
     cacheMarksLocal();
+    cacheMemosLocal();
     try{ await deleteAllPassages(); showToast("모든 데이터를 초기화했어요."); }
     catch(e){ showToast("데이터는 초기화했지만 본문 사진 일부를 지우지 못했어요. 다시 초기화해 주세요."); }
   }catch(e){ showToast("초기화에 실패했어요. 잠시 후 다시 시도해 주세요."); }
@@ -1368,6 +1456,7 @@ async function deleteAccountAndData(){
     await deleteAllPassages();
     await db.collection("users").doc(user.uid).delete();
     try{ if(typeof BibleMarks!=="undefined") BibleMarks.clearLocal(localStorage, user.uid); }catch(e){}
+    try{ if(typeof CalendarMemo!=="undefined") CalendarMemo.clearLocal(localStorage, user.uid); }catch(e){}
   }catch(e){
     errEl.textContent = "기록을 삭제하지 못했어요. 계정과 기록은 그대로예요. 잠시 후 다시 시도해 주세요.";
     btn.disabled = false;
@@ -3477,7 +3566,76 @@ function renderTodoListView(){
   }
   return blocks.length ? blocks.join("") : `<div class="empty">이번 달에 등록된 할 일이 없어요.</div>`;
 }
+function dayMemoText(dateKey){
+  if(typeof CalendarMemo==="undefined") return "";
+  return CalendarMemo.textFor(state.dayMemos, dateKey);
+}
+function holidayNames(dateKey){
+  if(typeof CalendarHolidays==="undefined") return "";
+  return CalendarHolidays.names(dateKey);
+}
+function renderDayMemoBox(dateKey, scope){
+  const id = "memo_"+scope+"_"+dateKey;
+  const hol = holidayNames(dateKey);
+  return `<div class="day-memo" data-day-memo="${escapeAttr(dateKey)}">
+    <div class="day-memo-date">${fmtDateKor(dateKey)}${dateKey===dstr(TODAY)?' <span class="badge gold">오늘</span>':""}</div>
+    ${hol?`<div class="day-memo-hol">${escapeHtml(hol)}</div>`:""}
+    <label class="day-memo-label" for="${escapeAttr(id)}">오늘의 메모</label>
+    <textarea id="${escapeAttr(id)}" maxlength="4000" placeholder="그날 있었던 일을 적어 보세요">${escapeHtml(dayMemoText(dateKey))}</textarea>
+    <div class="day-memo-actions"><button type="button" class="btn gold small" data-memo-save>저장</button></div>
+  </div>`;
+}
+function saveDayMemo(dateKey, text){
+  if(typeof CalendarMemo==="undefined") return;
+  state.dayMemos = CalendarMemo.applyMemo(state.dayMemos, dateKey, text, Date.now());
+  persist("dayMemos");
+}
+function paintMemoMark(dateKey){
+  const dots = document.querySelector('.cal-cell[data-date="'+dateKey+'"] .cal-dots');
+  if(!dots) return;
+  const on = dayMemoText(dateKey).length > 0;
+  let mark = dots.querySelector(".cal-memo-mark");
+  if(on && !mark){
+    mark = document.createElement("span");
+    mark.className = "cal-memo-mark";
+    mark.title = "메모";
+    dots.appendChild(mark);
+  } else if(!on && mark) mark.remove();
+}
+function bindDayMemo(root){
+  const scope = root || document;
+  scope.querySelectorAll("[data-day-memo]").forEach(box=>{
+    if(box.dataset.memoBound) return;
+    box.dataset.memoBound = "1";
+    const dateKey = box.getAttribute("data-day-memo");
+    const ta = box.querySelector("textarea");
+    const btn = box.querySelector("[data-memo-save]");
+    if(!ta || !btn) return;
+    const commit = (announce)=>{
+      const prev = dayMemoText(dateKey);
+      if(ta.value.trim() === prev) return;
+      saveDayMemo(dateKey, ta.value);
+      const stored = dayMemoText(dateKey);
+      document.querySelectorAll('[data-day-memo="'+dateKey+'"] textarea').forEach(el=>{
+        if(el !== ta) el.value = stored;
+      });
+      paintMemoMark(dateKey);
+      if(announce) showToast(stored ? "그날의 메모를 저장했어요." : "그날의 메모를 지웠어요.");
+    };
+    ta.addEventListener("blur", ()=> commit(false));
+    btn.addEventListener("mousedown", (e)=> e.preventDefault());
+    btn.addEventListener("click", ()=> commit(true));
+  });
+}
+function refreshMemoPanel(dateKey){
+  ui.calMemoDate = dateKey;
+  const host = document.getElementById("dayMemoPanel");
+  if(!host) return;
+  host.innerHTML = renderDayMemoBox(dateKey, "panel");
+  bindDayMemo(host);
+}
 function renderCalendar(){
+  const memoDate = ui.calMemoDate || dstr(TODAY);
   return `
   <div class="card">
     <div class="cal-head">
@@ -3489,13 +3647,21 @@ function renderCalendar(){
       <button class="btn outline small" id="todayBtn">오늘</button>
     </div>
     <div class="cal-grid" id="calGrid"></div>
-    <div style="display:flex;gap:16px;margin-top:14px;font-size:11.5px;color:var(--ink-soft);flex-wrap:wrap;">
+    <div class="cal-legend">
       <span><span class="cal-dot dot-qt" style="display:inline-block;margin-right:4px;"></span>QT/암송/기도</span>
       <span><span class="cal-dot dot-grace" style="display:inline-block;margin-right:4px;"></span>묵상노트</span>
       <span><span class="cal-dot dot-event" style="display:inline-block;margin-right:4px;"></span>일정</span>
       <span><span class="cal-dot dot-todo" style="display:inline-block;margin-right:4px;"></span>할 일</span>
       <span><span class="cal-dot dot-fel" style="display:inline-block;margin-right:4px;"></span>교제 약속</span>
+      <span class="cal-legend-hol">공휴일</span>
+      <span><span class="cal-memo-mark" style="margin-right:4px;vertical-align:-1px;"></span>메모</span>
     </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <div class="section-title">그날 있었던 일</div>
+    <p class="section-desc">날짜를 누르면 그날에 있었던 일을 적어 둘 수 있어요. 내용을 비우고 저장하면 메모가 지워져요.</p>
+    <div id="dayMemoPanel">${renderDayMemoBox(memoDate, "panel")}</div>
   </div>
 
   <div class="card" style="margin-top:16px;">
@@ -3528,8 +3694,8 @@ function bindCalendar(){
   const first = new Date(ui.calYear, ui.calMonth, 1);
   const startDow = first.getDay();
   const daysInMonth = new Date(ui.calYear, ui.calMonth+1, 0).getDate();
-  const dows = ["일","월","화","수","목","금","토"];
-  let html = dows.map(d=>`<div class="cal-dow">${d}</div>`).join("");
+  const dows = [{t:"일",c:"dow-sun"},{t:"월",c:""},{t:"화",c:""},{t:"수",c:""},{t:"목",c:""},{t:"금",c:""},{t:"토",c:"dow-sat"}];
+  let html = dows.map(d=>`<div class="cal-dow ${d.c}">${d.t}</div>`).join("");
   for(let i=0;i<startDow;i++) html += `<div class="cal-cell empty"></div>`;
   for(let d=1; d<=daysInMonth; d++){
     const dateKey = `${ui.calYear}-${String(ui.calMonth+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
@@ -3541,19 +3707,29 @@ function bindCalendar(){
     const hasEvent = entry && entry.events && entry.events.length;
     const hasTodo = entry && entry.todos && entry.todos.length;
     const hasFel = state.fellowship.some(f=>f.date===dateKey);
+    const hols = (typeof CalendarHolidays!=="undefined") ? CalendarHolidays.on(dateKey) : [];
+    const dow = (typeof CalendarHolidays!=="undefined") ? CalendarHolidays.weekday(dateKey) : 0;
+    const numCls = (dow===0 || hols.length) ? "hol" : dow===6 ? "sat" : "";
+    const hasMemo = (typeof CalendarMemo!=="undefined") && CalendarMemo.hasMemo(state.dayMemos, dateKey);
     html += `<div class="cal-cell ${isToday?"today":""}" data-date="${dateKey}">
-      <div class="cd-num">${d}</div>
+      <div class="cd-num ${numCls}">${d}</div>
+      ${hols.map(h=>`<div class="cal-hol">${escapeHtml(h.short)}</div>`).join("")}
       <div class="cal-dots">
         ${hasQt?'<span class="cal-dot dot-qt"></span>':""}
         ${hasGrace?'<span class="cal-dot dot-grace"></span>':""}
         ${hasEvent?'<span class="cal-dot dot-event"></span>':""}
         ${hasTodo?'<span class="cal-dot dot-todo"></span>':""}
         ${hasFel?'<span class="cal-dot dot-fel"></span>':""}
+        ${hasMemo?'<span class="cal-memo-mark" title="메모"></span>':""}
       </div>
     </div>`;
   }
   grid.innerHTML = html;
-  grid.querySelectorAll("[data-date]").forEach(c=>c.addEventListener("click",()=>openDayModal(c.dataset.date)));
+  grid.querySelectorAll("[data-date]").forEach(c=>c.addEventListener("click",()=>{
+    refreshMemoPanel(c.dataset.date);
+    openDayModal(c.dataset.date);
+  }));
+  bindDayMemo(document.getElementById("dayMemoPanel"));
 
   document.querySelectorAll("[data-lm]").forEach(b=>b.addEventListener("click",()=>{ ui.listMode=b.dataset.lm; renderAll(); }));
   const lp = document.getElementById("listPrev"), ln = document.getElementById("listNext");
@@ -3644,6 +3820,10 @@ function openDayModal(dateKey){
   const e = ensureEntry(dateKey);
   document.getElementById("modalBody").innerHTML = `
     <div class="modal-head"><h3>${fmtDateKor(dateKey)}</h3><button class="close-x" id="modalClose">✕</button></div>
+    <div class="day-section">
+      <div class="subsection-title" style="margin-top:0;">그날 있었던 일</div>
+      ${renderDayMemoBox(dateKey, "modal")}
+    </div>
 
     <div class="day-section">
       <div class="day-section-head">
@@ -3678,6 +3858,7 @@ function openDayModal(dateKey){
     </div>`;
   openModal();
   document.getElementById("modalClose").addEventListener("click", requestCloseModal);
+  bindDayMemo(document.getElementById("modalBody"));
   bindEventTodoLists(dateKey);
   document.getElementById("openAddEvent").addEventListener("click", ()=> openEventModal(dateKey));
   document.getElementById("openAddTodo").addEventListener("click", ()=> openTodoModal(dateKey));
@@ -5903,6 +6084,7 @@ function resetSession(){
   modalForm = null; clearTimeout(draftTimer); draftTimer = null;
   dataLoaded = false;
   pendingMarkSync = { highlights:false, reading:false };
+  pendingMemoSync = false;
   state = defaultState();
   if(recognition){ try{ recognition.onend=null; recognition.abort(); }catch(e){} recognition = null; }
   try{ stopTTS(); }catch(e){}
@@ -5938,6 +6120,7 @@ async function startSession(){
   migrateReadingProgressIfNeeded();
   migrateJournalIfNeeded();
   flushMarkSync();
+  flushMemoSync();
   loadAdminQuotes().then(()=>{ if(dataLoaded && (ui.tab==="home"||ui.tab==="quotes")) renderAll(); });
   renderAll();
 }
