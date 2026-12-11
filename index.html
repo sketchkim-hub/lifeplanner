@@ -123,7 +123,8 @@ input,textarea,select{font-family:inherit;}
   display:inline-flex;align-items:center;gap:5px;
   text-decoration:none;color:var(--ink-soft);font-family:inherit;cursor:pointer;
 }
-.tab-link svg{display:block;flex:none;}
+.tab-link svg,.tab-btn .tab-ico{display:block;flex:none;}
+.tab-btn.tab-pep{display:inline-flex;align-items:center;gap:5px;}
 .pep-sync{
   display:flex;flex-wrap:wrap;align-items:center;gap:8px;
   border:1px solid var(--line);background:var(--paper-deep);
@@ -133,6 +134,51 @@ input,textarea,select{font-family:inherit;}
 .pep-sync-actions{display:flex;flex-wrap:wrap;gap:6px;}
 .pep-sync-msg{flex:1 1 100%;font-size:12.5px;color:var(--brick);line-height:1.5;margin:0;}
 .pep-sync-note{flex:1 1 100%;font-size:12.5px;color:var(--ink-soft);line-height:1.5;margin:0;}
+.pepnote-card{max-width:100%;min-width:0;overflow:hidden;}
+.pepnote-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;}
+.pepnote-head .section-desc{margin-bottom:0;}
+.pepnote-ext{flex:none;font-size:12.5px;font-weight:700;color:var(--gold);text-decoration:none;line-height:1.4;}
+.pepnote-ext:hover{text-decoration:underline;}
+#pepnoteRoot,.pepnote-editor,.pepnote-connect{max-width:100%;min-width:0;}
+.pep-account{font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;overflow-wrap:anywhere;}
+.pep-subtabs{display:flex;gap:6px;margin-bottom:4px;}
+.pep-subtabs .btn{flex:1;}
+.pep-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px 0;}
+.pep-nav,.pep-savebar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%;}
+.pep-period{font-family:'Noto Serif KR',serif;font-weight:700;color:var(--navy);font-size:17px;margin:0 0 12px;overflow-wrap:anywhere;}
+.pep-status{font-size:12.5px;font-weight:600;color:var(--ink-soft);line-height:1.45;overflow-wrap:anywhere;}
+.pep-status-ok{color:var(--sage);}
+.pep-status-busy{color:var(--ink-soft);}
+.pep-status-err{color:var(--brick);}
+.pep-days{display:flex;gap:6px;overflow-x:auto;max-width:100%;padding-bottom:6px;margin:0 0 12px;position:relative;-webkit-overflow-scrolling:touch;}
+.pep-day{flex:none;width:36px;height:36px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;padding:0;}
+.pep-day.on{background:var(--navy);color:var(--on-navy);border-color:var(--navy);}
+.pep-day.today:not(.on){border-color:var(--gold);color:var(--gold);}
+.pep-pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}
+.pep-pill{min-width:36px;height:34px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;}
+.pep-pill.on{background:var(--navy);color:var(--on-navy);border-color:var(--navy);}
+.pep-h{font-family:'Noto Serif KR',serif;font-size:15px;font-weight:700;color:var(--navy);margin:16px 0 8px;}
+.pep-events{list-style:none;margin:0 0 10px;padding:0;max-width:100%;}
+.pep-event-row{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);min-width:0;}
+.pep-event-when{font-size:12.5px;font-weight:700;color:var(--navy);flex:none;}
+.pep-event-text{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;font-size:13.5px;}
+.pep-event-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end;margin-bottom:8px;max-width:100%;}
+.pep-event-form .field{margin-bottom:0;min-width:0;}
+.pep-event-form input,.pep-event-form select{max-width:100%;}
+.pep-event-text-field,.pep-event-submit,.pep-event-err{grid-column:1 / -1;}
+.pep-event-err{margin:0;font-size:12.5px;color:var(--brick);}
+.pep-event-err:empty{display:none;}
+.pepnote-native-link{margin:8px 0 0;font-size:13px;}
+.pepnote-native-link a{color:var(--gold);font-weight:700;text-decoration:none;}
+@media(min-width:720px){
+  .pep-event-form{grid-template-columns:92px 128px 128px minmax(0,1fr) auto;}
+  .pep-event-text-field,.pep-event-submit{grid-column:auto;}
+  .pep-event-err{grid-column:1 / -1;}
+}
+@media(max-width:600px){
+  .pep-period{font-size:15.5px;}
+  .pep-savebar{width:100%;justify-content:space-between;}
+}
 .auth-or{text-align:center;font-size:12px;color:var(--ink-soft);margin:12px 0 0;}
 .auth-note{font-size:12.5px;color:var(--ink-soft);line-height:1.55;margin:8px 0 0;}
 .panel{display:none;animation:fadein .25s ease;}
@@ -1011,6 +1057,7 @@ body.pv-open{overflow:hidden;}
 <script src="calendar-holidays.js"></script>
 <script src="calendar-memo.js"></script>
 <script src="pepnote-sync.js"></script>
+<script src="pepnote-panel.js"></script>
 <script>
 /* =========================================================
    Firebase 설정
@@ -1694,13 +1741,29 @@ const TABS = [
   {id:"shop", label:"추천 상품"},
   {id:"quotes", label:"영적 명언"},
   {id:"shorts", label:"성경이야기"},
-  {id:"account", label:"계정"}
+  {id:"account", label:"계정"},
+  {id:"pepnote", label:"펩노트"}
 ];
 function renderTabbar(){
   const bar = document.getElementById("tabbar");
-  const pepLink = `<a class="tab-btn tab-link" href="https://pepnote-jsq.web.app" target="_blank" rel="noopener noreferrer" title="펩노트"><svg class="tab-ico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="4.5" y="3" width="15" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>펩노트</a>`;
-  bar.innerHTML = TABS.map(t=>`<button class="tab-btn ${ui.tab===t.id?"active":""}" data-tab="${t.id}">${t.label}</button>`).join("") + pepLink;
-  bar.querySelectorAll("button[data-tab]").forEach(b=>b.addEventListener("click",()=>{ ui.tab=b.dataset.tab; renderAll(); }));
+  const pepIcon = `<svg class="tab-ico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="4.5" y="3" width="15" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+  bar.innerHTML = TABS.map(t=>{
+    const cls = `tab-btn${ui.tab===t.id?" active":""}${t.id==="pepnote"?" tab-pep":""}`;
+    const label = t.id==="pepnote" ? pepIcon+"펩노트" : t.label;
+    return `<button type="button" class="${cls}" data-tab="${t.id}">${label}</button>`;
+  }).join("");
+  bar.querySelectorAll("button[data-tab]").forEach(b=>b.addEventListener("click",()=>{
+    if(ui.tab==="pepnote" && b.dataset.tab!=="pepnote" && typeof PepnotePanel!=="undefined") PepnotePanel.flush();
+    ui.tab=b.dataset.tab;
+    renderAll();
+  }));
+  const active = bar.querySelector(".tab-btn.active");
+  if(active){
+    const barRect = bar.getBoundingClientRect();
+    const rect = active.getBoundingClientRect();
+    if(rect.left < barRect.left) bar.scrollLeft -= barRect.left - rect.left + 8;
+    else if(rect.right > barRect.right) bar.scrollLeft += rect.right - barRect.right + 8;
+  }
 }
 
 /* =========================================================
@@ -3660,7 +3723,7 @@ function refreshMemoPanel(dateKey){
 }
 function renderCalendar(){
   const memoDate = ui.calMemoDate || dstr(TODAY);
-  const pep = (typeof PepnoteSync!=="undefined") ? PepnoteSync.statusHtml() : "";
+  const pep = (typeof PepnoteSync!=="undefined") ? PepnoteSync.statusHtml({ jump:true }) : "";
   return `
   ${pep}
   <div class="card">
@@ -5999,6 +6062,41 @@ function renderShortsFeed(list){
 }
 
 /* =========================================================
+   펩노트 입력
+   ========================================================= */
+function renderPepnote(){
+  if(typeof PepnotePanel!=="undefined") PepnotePanel.setToday(function(){ return dstr(TODAY); });
+  const body = (typeof PepnotePanel!=="undefined") ? PepnotePanel.render() : `<div class="empty">펩노트 화면을 불러오지 못했어요.</div>`;
+  return `
+  <div class="card pepnote-card">
+    <div class="pepnote-head">
+      <div>
+        <div class="section-title">펩노트</div>
+        <p class="section-desc">월간·주간 기록을 라이프플래너 안에서 적어요. 캘린더에서 보낸 일정은 그대로 두고, 여기 적은 글도 펩노트에 저장돼요.</p>
+      </div>
+      <a class="pepnote-ext" href="https://pepnote-jsq.web.app" target="_blank" rel="noopener noreferrer">펩노트 전체 열기 ↗</a>
+    </div>
+    <div id="pepnoteRoot">${body}</div>
+  </div>`;
+}
+function bindPepnote(){
+  const root = document.getElementById("pepnoteRoot");
+  if(root && typeof PepnotePanel!=="undefined") PepnotePanel.bind(root);
+}
+function openPepnoteFromCalendar(){
+  const mm = String(ui.calMonth+1).padStart(2,"0");
+  const prefix = `${ui.calYear}-${mm}`;
+  let date = ui.calMemoDate || "";
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.slice(0,7)!==prefix){
+    const today = dstr(TODAY);
+    date = today.slice(0,7)===prefix ? today : `${prefix}-01`;
+  }
+  ui.tab = "pepnote";
+  if(typeof PepnotePanel!=="undefined") PepnotePanel.focusDate(date);
+  renderAll();
+}
+
+/* =========================================================
    렌더 오케스트레이션
    ========================================================= */
 function renderAll(){
@@ -6020,6 +6118,7 @@ function renderAll(){
     case "quotes": html = renderQuotes(); break;
     case "shorts": html = renderShorts(); break;
     case "account": html = renderAccount(); break;
+    case "pepnote": html = renderPepnote(); break;
   }
   panels.innerHTML = `<div class="panel active">${html}</div>`;
   switch(ui.tab){
@@ -6035,6 +6134,7 @@ function renderAll(){
     case "shorts": bindShorts(); break;
     case "quotes": bindQuotes(); break;
     case "shop": bindShop(); break;
+    case "pepnote": bindPepnote(); break;
   }
 }
 
@@ -6168,7 +6268,8 @@ if(typeof PepnoteSync!=="undefined"){
     lifeAuth: auth,
     getState: function(){ return state; },
     getUi: function(){ return ui; },
-    showToast: showToast
+    showToast: showToast,
+    onOpenPepnote: function(){ openPepnoteFromCalendar(); }
   });
 }
 installVerseLongPress();
