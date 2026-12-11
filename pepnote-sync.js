@@ -1,4 +1,5 @@
-/* 펩노트(pepnote-jsq)로 캘린더를 한 방향 전송합니다.
+/* 펩노트(pepnote-jsq)로 캘린더를 한 방향 전송하고,
+   앱 안 펩노트 화면이 같은 월간·주간 문서에 칸을 저장할 수 있게 해요.
    라이프플래너 -> 펩노트만 쓰고, 펩노트 파일은 바꾸지 않아요.
    월간 days / 주간 events·dolist 안에서 [LP] 줄과 lp_ 일정만 갈아끼우고
    사용자가 펩노트에 직접 적은 글은 그대로 둡니다.
@@ -412,6 +413,8 @@
     if (code === "pep/not-verified") return "펩노트에 로그인됐지만 이메일이 인증되지 않았어요. Google 계정으로 다시 연결해 주세요.";
     if (code === "pep/too-large") return "기록이 너무 길어 펩노트에 넣지 못했어요. 한 문서는 10만 바이트를 넘길 수 없어요.";
     if (code === "pep/bad-json") return "펩노트에 있는 기록을 읽지 못해 덮어쓰지 않았어요.";
+    if (code === "pep/bad-id") return "2020년부터 2039년 사이의 날짜만 펩노트에 저장할 수 있어요. 주간 기록은 일요일로 시작하는 주만 가능해요.";
+    if (code === "pep/no-sdk" || code === "pep/no-editor") return "펩노트 화면을 아직 준비하지 못했어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.";
     if (code === "unavailable" || code === "deadline-exceeded") return "펩노트 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.";
     return "펩노트 연동 중 문제가 생겼어요" + (code ? " (" + code + ")" : "") + ". 잠시 후 다시 시도해 주세요.";
   }
@@ -427,6 +430,8 @@
   let chain = Promise.resolve();
   let busy = false;
   let lastMessage = "";
+  let editorApi = null;
+  const authWatchers = [];
 
   function isNative() {
     try {
@@ -493,9 +498,14 @@
     if (!onLogin && hooks && typeof hooks.showToast === "function" && lastMessage) hooks.showToast(lastMessage);
   }
 
-  function statusHtml() {
+  function statusHtml(opts) {
+    opts = opts || {};
     const native = isNative();
     const user = pepAuth && pepAuth.currentUser;
+    const jumpAttr = opts.jump ? ' data-pep-jump-bar="1"' : "";
+    const jumpBtn = opts.jump
+      ? '<button type="button" class="btn outline small" data-pep-jump>펩노트 입력으로 전환</button>'
+      : "";
     const msg = lastMessage
       ? '<div class="pep-sync-msg" data-pep-msg>' + escapeHtml(lastMessage) + "</div>"
       : '<div class="pep-sync-msg" data-pep-msg hidden></div>';
@@ -503,16 +513,20 @@
       const note = native
         ? '<p class="pep-sync-note">' + escapeHtml(NATIVE_NOTE) + "</p>"
         : "";
-      const btn = native
+      const connect = native
         ? ""
-        : '<div class="pep-sync-actions"><button type="button" class="btn outline small" data-pep-connect>Google로 펩노트 연결</button></div>';
-      return '<div class="pep-sync" data-pep-sync><div class="pep-sync-text">펩노트 연결 (Google)</div>' + btn + note + msg + "</div>";
+        : '<button type="button" class="btn outline small" data-pep-connect>Google로 펩노트 연결</button>';
+      const actions = (connect || jumpBtn)
+        ? '<div class="pep-sync-actions">' + jumpBtn + connect + "</div>"
+        : "";
+      return '<div class="pep-sync" data-pep-sync' + jumpAttr + '><div class="pep-sync-text">펩노트 연결 (Google)</div>' + actions + note + msg + "</div>";
     }
     const email = user.email || "Google 계정";
     const verified = user.emailVerified === true ? "" : " · 이메일 인증 필요";
-    return '<div class="pep-sync" data-pep-sync>' +
+    return '<div class="pep-sync" data-pep-sync' + jumpAttr + '>' +
       '<div class="pep-sync-text">펩노트 연결됨 (' + escapeHtml(email) + ")" + verified + "</div>" +
       '<div class="pep-sync-actions">' +
+      jumpBtn +
       '<button type="button" class="btn gold small" data-pep-sync-now>지금 동기화</button>' +
       '<button type="button" class="btn outline small" data-pep-month>이번 달 동기화</button>' +
       '<button type="button" class="btn ghost small" data-pep-disconnect>연결 해제</button>' +
@@ -533,14 +547,19 @@
       if (month) month.addEventListener("click", function () { syncVisibleMonth(); });
       const off = box.querySelector("[data-pep-disconnect]");
       if (off) off.addEventListener("click", function () { disconnect(); });
+      const jump = box.querySelector("[data-pep-jump]");
+      if (jump) jump.addEventListener("click", function () {
+        if (hooks && typeof hooks.onOpenPepnote === "function") hooks.onOpenPepnote();
+      });
     });
   }
 
   function refreshBars() {
     if (typeof document === "undefined") return;
     document.querySelectorAll("[data-pep-sync]").forEach(function (box) {
+      const jump = box.getAttribute("data-pep-jump-bar") === "1";
       const holder = document.createElement("div");
-      holder.innerHTML = statusHtml();
+      holder.innerHTML = statusHtml({ jump: jump });
       const next = holder.firstElementChild;
       if (next && box.parentNode) box.parentNode.replaceChild(next, box);
     });
@@ -564,6 +583,7 @@
       pepListening = true;
       pepAuth.onAuthStateChanged(function () {
         refreshBars();
+        emitAuth();
         if (canWrite() && dirty.size) flushDirty();
       });
     }
@@ -778,6 +798,110 @@
     }
   }
 
+  function emitAuth() {
+    const user = (pepAuth && pepAuth.currentUser) || null;
+    authWatchers.forEach(function (fn) {
+      try { fn(user); } catch (e) { /* ignore */ }
+    });
+  }
+
+  function onPepAuth(fn) {
+    if (typeof fn === "function") authWatchers.push(fn);
+  }
+
+  function registerEditor(api) {
+    editorApi = api || null;
+  }
+
+  function getPepDb() {
+    return pepDb || null;
+  }
+
+  function getPepUser() {
+    return (pepAuth && pepAuth.currentUser) || null;
+  }
+
+  function badId() {
+    const err = new Error("bad-id");
+    err.code = "pep/bad-id";
+    return err;
+  }
+
+  function checkMonthId(ym) {
+    if (typeof ym !== "string" || !/^\d{4}-\d{2}$/.test(ym)) return badId();
+    const y = Number(ym.slice(0, 4));
+    const m = Number(ym.slice(5, 7));
+    if (!yearInRange(y) || m < 1 || m > 12) return badId();
+    return null;
+  }
+
+  function checkWeekId(id) {
+    const parsed = parseDate(id);
+    if (!parsed || jsWeekday(id) !== 0 || sundayWeekId(id) !== id) return badId();
+    if (new Date(parsed.y, parsed.m - 1, parsed.d).getDay() !== 0) return badId();
+    if (!yearInRange(parsed.y)) return badId();
+    return null;
+  }
+
+  function rejectCode(code) {
+    const err = new Error(code);
+    err.code = code;
+    return Promise.reject(err);
+  }
+
+  function readDoc(coll, id) {
+    return ensure().then(function () {
+      const user = pepAuth && pepAuth.currentUser;
+      if (!user) return rejectCode("unauthenticated");
+      if (!pepDb) return rejectCode("pep/no-sdk");
+      const ref = pepDb.collection("users").doc(user.uid).collection(coll).doc(id);
+      return ref.get().then(function (snap) {
+        if (!snap.exists) return {};
+        const parsed = parseStored(snap.data() || {});
+        if (!parsed.ok) {
+          const err = new Error("bad-json");
+          err.code = "pep/bad-json";
+          throw err;
+        }
+        return parsed.value;
+      });
+    });
+  }
+
+  function readMonthDoc(ym) {
+    const bad = checkMonthId(ym);
+    if (bad) return Promise.reject(bad);
+    return readDoc("months", ym);
+  }
+
+  function readWeekDoc(sundayStr) {
+    const bad = checkWeekId(sundayStr);
+    if (bad) return Promise.reject(bad);
+    return readDoc("weeks", sundayStr);
+  }
+
+  function saveWith(coll, id, applyName, patch) {
+    if (!editorApi || typeof editorApi[applyName] !== "function") return rejectCode("pep/no-editor");
+    return ensure().then(function () {
+      if (!pepDb) return rejectCode("pep/no-sdk");
+      return commitDoc(coll, id, function (obj) {
+        editorApi[applyName](obj, patch || {});
+      });
+    });
+  }
+
+  function saveMonthFields(ym, patch) {
+    const bad = checkMonthId(ym);
+    if (bad) return Promise.reject(bad);
+    return saveWith("months", ym, "applyMonthPatch", patch);
+  }
+
+  function saveWeekFields(sundayStr, patch) {
+    const bad = checkWeekId(sundayStr);
+    if (bad) return Promise.reject(bad);
+    return saveWith("weeks", sundayStr, "applyWeekPatch", patch);
+  }
+
   function install(nextHooks) {
     hooks = nextHooks || hooks || {};
     bindLoginButton();
@@ -816,6 +940,17 @@
     bindHost: bindHost,
     install: install,
     ensure: ensure,
+    isNativeApp: isNative,
+    getPepDb: getPepDb,
+    getPepUser: getPepUser,
+    readMonthDoc: readMonthDoc,
+    saveMonthFields: saveMonthFields,
+    readWeekDoc: readWeekDoc,
+    saveWeekFields: saveWeekFields,
+    checkMonthId: checkMonthId,
+    checkWeekId: checkWeekId,
+    onPepAuth: onPepAuth,
+    registerEditor: registerEditor,
     baseline: takeBaseline,
     onSaved: onSaved,
     onLifeSignedOut: onLifeSignedOut,

@@ -222,7 +222,7 @@ assert.match(html, /이 장 읽음/);
 assert.match(html, /id="hlPop"|hlPop/);
 assert.match(html, /contextmenu/);
 assert.match(html, /지우기/);
-assert.match(sw, /deungbul-cache-v15/);
+assert.match(sw, /deungbul-cache-v16/);
 assert.doesNotMatch(sw, /deungbul-cache-v13/);
 assert.match(sw, /\.\/bible-marks\.js/);
 assert.match(manifest, /android:name="android\.hardware\.screen\.portrait"\s+android:required="false"/);
