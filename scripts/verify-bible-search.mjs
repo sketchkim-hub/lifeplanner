@@ -43,7 +43,7 @@ function plain(html) {
 
 const html = readFileSync(path.join(root, "index.html"), "utf8");
 const sw = readFileSync(path.join(root, "sw.js"), "utf8");
-assert.match(sw, /deungbul-cache-v16/);
+assert.match(sw, /deungbul-cache-v17/);
 assert.doesNotMatch(sw, /deungbul-cache-v13/);
 assert.match(sw, /\.\/bible-search\.js/);
 assert.match(html, /<script src="bible-search\.js"><\/script>/);
