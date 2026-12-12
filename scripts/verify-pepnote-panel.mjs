@@ -172,7 +172,7 @@ assert.match(sync, /function saveMonthFields\(/);
 assert.match(sync, /function readWeekDoc\(/);
 assert.match(sync, /function saveWeekFields\(/);
 assert.match(sync, /emailVerified !== true/);
-assert.match(sw, /deungbul-cache-v16/);
+assert.match(sw, /deungbul-cache-v17/);
 assert.match(sw, /pepnote-panel\.js/);
 assert.doesNotMatch(sw, /deungbul-cache-v15/);
 

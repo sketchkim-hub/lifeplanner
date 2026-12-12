@@ -190,7 +190,7 @@ assert.match(html, /<script src="calendar-holidays-data\.js"><\/script>/);
 assert.match(html, /<script src="calendar-holidays\.js"><\/script>/);
 assert.match(html, /cal-legend-hol">공휴일/);
 assert.match(html, /CalendarHolidays\.on/);
-assert.match(sw, /deungbul-cache-v16/);
+assert.match(sw, /deungbul-cache-v17/);
 assert.match(sw, /\.\/calendar-holidays\.js/);
 assert.match(sw, /\.\/calendar-holidays-data\.js/);
 assert.doesNotMatch(sw, /deungbul-cache-v13/);

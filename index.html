@@ -1058,6 +1058,7 @@ body.pv-open{overflow:hidden;}
 <script src="calendar-memo.js"></script>
 <script src="pepnote-sync.js"></script>
 <script src="pepnote-panel.js"></script>
+<script src="memo-select.js"></script>
 <script>
 /* =========================================================
    Firebase 설정
@@ -4638,10 +4639,10 @@ function renderJournal(){
 }
 function renderJournalCard(e, compact){
   const bodyHtml = `
-        ${e.qt||e.verse?`<div class="journal-row"><div class="jr-label">QT / 암송</div><div class="jr-val">${escapeHtml([e.qt,e.verse].filter(Boolean).join(" · "))}</div></div>`:""}
-        ${e.grace?`<div class="journal-row"><div class="jr-label">받은 은혜 (이해, 발견)</div><div class="jr-val">${escapeHtml(e.grace)}</div></div>`:""}
-        ${e.application?`<div class="journal-row"><div class="jr-label">삶의 적용</div><div class="jr-val">${escapeHtml(e.application)}</div></div>`:""}
-        ${e.prayer?`<div class="journal-row"><div class="jr-label">기도제목</div><div class="jr-val">${escapeHtml(e.prayer)}</div></div>`:""}`;
+        ${e.qt||e.verse?`<div class="journal-row"><div class="jr-label">QT / 암송</div><div class="jr-val" data-memo-text>${escapeHtml([e.qt,e.verse].filter(Boolean).join(" · "))}</div></div>`:""}
+        ${e.grace?`<div class="journal-row"><div class="jr-label">받은 은혜 (이해, 발견)</div><div class="jr-val" data-memo-text>${escapeHtml(e.grace)}</div></div>`:""}
+        ${e.application?`<div class="journal-row"><div class="jr-label">삶의 적용</div><div class="jr-val" data-memo-text>${escapeHtml(e.application)}</div></div>`:""}
+        ${e.prayer?`<div class="journal-row"><div class="jr-label">기도제목</div><div class="jr-val" data-memo-text>${escapeHtml(e.prayer)}</div></div>`:""}`;
   const plain = [e.qt, e.verse, e.grace, e.application, e.prayer].filter(Boolean).join("\n");
   return `
       <div class="journal-entry" data-entry="${escapeAttr(e.id)}">
@@ -4846,10 +4847,10 @@ function bindDatedLists(){
 function renderPrayerCard(p, compact){
   const statusBadge = p.status==="answered" ? '<span class="badge">응답됨</span>' : '<span class="badge gold">기도 중</span>';
   const bodyHtml = `
-    ${p.request?`<div class="prayer-body">${escapeHtml(p.request)}</div>`:""}
-    ${p.prayerText?`<div class="prayer-text">"${escapeHtml(p.prayerText)}"</div>`:""}
-    ${p.status==="answered" && p.answer?`<div class="prayer-answer">🌾 응답: ${escapeHtml(p.answer)}${p.answeredDate?` (${fmtDateKor(p.answeredDate)})`:""}</div>`:""}
-    ${p.thanks?`<div class="prayer-answer" style="color:var(--gold);">🙏 감사: ${escapeHtml(p.thanks)}</div>`:""}`;
+    ${p.request?`<div class="prayer-body" data-memo-text>${escapeHtml(p.request)}</div>`:""}
+    ${p.prayerText?`<div class="prayer-text" data-memo-text>"${escapeHtml(p.prayerText)}"</div>`:""}
+    ${p.status==="answered" && p.answer?`<div class="prayer-answer" data-memo-text>🌾 응답: ${escapeHtml(p.answer)}${p.answeredDate?` (${fmtDateKor(p.answeredDate)})`:""}</div>`:""}
+    ${p.thanks?`<div class="prayer-answer" data-memo-text style="color:var(--gold);">🙏 감사: ${escapeHtml(p.thanks)}</div>`:""}`;
   const plain = [p.request, p.prayerText, p.status==="answered"?p.answer:"", p.thanks].filter(Boolean).join("\n");
   return `
   <div class="prayer-item">
@@ -4904,7 +4905,7 @@ function renderGratitudeCard(g, compact){
     <div class="prayer-top">
       <div class="prayer-title">🌾 ${g.date?fmtDateKor(g.date):"날짜 미정"}</div>
     </div>
-    ${clampWrap(compact, "gr_"+g.id, `<div class="prayer-body">${escapeHtml(g.content||"")}</div>`, g.content)}
+    ${clampWrap(compact, "gr_"+g.id, `<div class="prayer-body" data-memo-text>${escapeHtml(g.content||"")}</div>`, g.content)}
     <div style="margin-top:10px;display:flex;gap:6px;">
       <button class="btn ghost small" data-gredit="${g.id}">편집</button>
       <button class="btn danger small" data-grdel="${g.id}">삭제</button>
@@ -5035,8 +5036,8 @@ function renderFellowship(){
 }
 function renderFellowshipCard(f, compact){
   const bodyHtml = `
-        ${f.content?`<div class="fel-body">${escapeHtml(f.content)}</div>`:""}
-        ${f.lessons?`<div class="fel-lesson">💡 배운 것: ${escapeHtml(f.lessons)}</div>`:""}`;
+        ${f.content?`<div class="fel-body" data-memo-text>${escapeHtml(f.content)}</div>`:""}
+        ${f.lessons?`<div class="fel-lesson" data-memo-text>💡 배운 것: ${escapeHtml(f.lessons)}</div>`:""}`;
   return `
       <div class="fel-item">
         <div class="fel-top">
