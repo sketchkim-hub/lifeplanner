@@ -710,7 +710,7 @@
       var text = typeof ev.text === "string" ? ev.text : "";
       html += '<li class="pep-event-row">' +
         '<span class="pep-event-when">' + escapeHtml((day ? day + " " : "") + start + "–" + end) + "</span>" +
-        '<span class="pep-event-text">' + escapeHtml(text) + "</span>" +
+        '<span class="pep-event-text" data-memo-text>' + escapeHtml(text) + "</span>" +
         '<button type="button" class="btn ghost small" data-pep-del="' + escapeHtml(id) + '">삭제</button>' +
         "</li>";
     });
