@@ -554,7 +554,7 @@ assert.match(html, /data-memo-text/);
 assert.match(html, /class="jr-val" data-memo-text/);
 assert.match(html, /class="prayer-body" data-memo-text/);
 assert.match(html, /class="fel-body" data-memo-text/);
-assert.match(sw, /deungbul-cache-v17/);
+assert.match(sw, /deungbul-cache-v19/);
 assert.doesNotMatch(sw, /deungbul-cache-v16/);
 assert.match(sw, /\.\/memo-select\.js/);
 assert.match(source, /setSelectionRange/);

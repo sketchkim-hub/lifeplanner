@@ -606,6 +606,7 @@ input,textarea,select{font-family:inherit;}
 .quote-card{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px;}
 .quote-card p{font-family:'Noto Serif KR',serif;font-size:14px;line-height:1.75;margin:0 0 8px;color:var(--ink);}
 .quote-card span{font-size:12px;color:var(--gold);font-weight:700;}
+.quote-source{margin-top:6px;font-size:11px;line-height:1.45;color:var(--ink-soft);font-weight:400;}
 
 /* ---------- 성경이야기 (숏폼) ---------- */
 .shorts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;}
@@ -1059,6 +1060,7 @@ body.pv-open{overflow:hidden;}
 <script src="pepnote-sync.js"></script>
 <script src="pepnote-panel.js"></script>
 <script src="memo-select.js"></script>
+<script src="quotes-data.js"></script>
 <script>
 /* =========================================================
    Firebase 설정
@@ -1210,6 +1212,7 @@ const QUOTES = [
  {a:"마틴 로이드 존스", t:"영적 침체의 많은 부분은 진리를 스스로에게 설교하지 않은 데서 온다."},
  {a:"코리 텐 붐", t:"근심은 내일의 슬픔을 없애지 못하고 오늘의 힘만 빼앗아 간다."},
 ];
+const QUOTE_THEMES = ["말씀", "기도", "헌신", "훈련", "세계비전"];
 
 const TODAY = new Date();
 
@@ -1242,7 +1245,7 @@ function defaultUi(){
   tab:"home", memTab:"five", memGroup:"all", planMonthFilter:0, calYear:TODAY.getFullYear(), calMonth:TODAY.getMonth(),
   testCat:null, testQueue:[], testIdx:0, testFlipped:false,
   testMode:"text", recording:false, transcriptFinal:"", transcriptInterim:"",
-  listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", bibleBook:"디모데전서", editingCardId:null, testBulkMode:false,
+  listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", bibleBook:"디모데전서", editingCardId:null, testBulkMode:false, quoteTheme:"all",
   openGroups:{}, openEntries:{}
   };
 }
@@ -1780,10 +1783,40 @@ async function loadAdminQuotes(){
   }
 }
 function getAllQuotes(){
+  // 관리자 명언이 있으면 그 목록을, 없으면 예전 기본 18개를 쓰고, 주제별 100개는 항상 더한다.
+  // 같은 문장은 한 번만 보이되, 100개에 들어 있는 문장은 검증된 저자·주제·출처를 유지한다.
+  const out = [];
+  const byText = new Map();
+  const add = (item, canonical)=>{
+    const text = typeof item.t==="string" ? item.t : "";
+    const key = text.trim();
+    if(!key) return;
+    const row = {
+      a: item.a || "작자 미상",
+      t: text,
+      theme: QUOTE_THEMES.includes(item.theme) ? item.theme : "",
+      source: typeof item.source==="string" ? item.source : ""
+    };
+    const idx = byText.get(key);
+    if(idx!==undefined){
+      if(canonical) out[idx] = row;
+      return;
+    }
+    byText.set(key, out.length);
+    out.push(row);
+  };
   if(adminQuotes && adminQuotes.length){
-    return adminQuotes.filter(q=>q.text).map(q=>({a:q.author||"작자 미상", t:q.text}));
+    adminQuotes.forEach(q=>{
+      if(!q || !q.text) return;
+      add({a:q.author||"작자 미상", t:q.text, theme:q.theme||"", source:q.source||""}, false);
+    });
+  } else {
+    QUOTES.forEach(q=>add(q, false));
   }
-  return QUOTES;
+  if(typeof SPIRITUAL_QUOTES!=="undefined" && Array.isArray(SPIRITUAL_QUOTES)){
+    SPIRITUAL_QUOTES.forEach(q=>add(q, true));
+  }
+  return out;
 }
 function pickQuote(seedShift=0){
   const list = getAllQuotes();
@@ -5757,11 +5790,18 @@ function renderQuoteAdminSection(){
   <div class="card" style="margin-bottom:16px;">
     <div class="section-title">🕯️ 영적 명언 관리 (관리자)</div>
     <p class="section-desc">${hasAdminQuotes
-      ? "지금 사용자들에게 보이는 명언은 아래 목록 전체예요. 자유롭게 추가·수정·삭제할 수 있어요."
-      : "아직 관리자가 등록한 명언이 없어서, 기본 제공 명언이 대신 보이고 있어요. 아래에서 새로 추가하거나, 기본 명언을 가져와서 수정·삭제할 수 있게 만들 수 있어요."}</p>
+      ? "아래는 관리자가 등록한 명언이에요. 자유롭게 추가·수정·삭제할 수 있어요."
+      : "아직 관리자가 등록한 명언이 없어요. 그때는 예전 기본 명언이 같이 보여요. 아래에서 새로 추가하거나, 기본 명언을 가져와서 수정·삭제할 수 있게 만들 수 있어요."}</p>
+    <p class="section-desc">주제별 기본 명언 100개(말씀·기도·헌신·훈련·세계비전)는 관리자 명언이 있든 없든 항상 함께 보여요.</p>
     ${editing?`<div class="notice">✎ 명언을 수정하고 있어요.</div>`:""}
     <div class="field"><label>명언 내용</label><textarea id="qa_text" placeholder="짧은 명언을 입력하세요">${escapeHtml(editing?.text||"")}</textarea></div>
     <div class="field"><label>저자</label><input type="text" id="qa_author" value="${escapeAttr(editing?.author||"")}" placeholder="예: 찰스 스펄전"></div>
+    <div class="field"><label for="qa_theme">주제 (선택)</label>
+      <select id="qa_theme">
+        <option value="">선택 안 함 · 전체에서만 표시</option>
+        ${QUOTE_THEMES.map(th=>`<option value="${th}"${editing&&editing.theme===th?" selected":""}>${th}</option>`).join("")}
+      </select>
+    </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn gold" id="qa_saveBtn">${editing?"수정 저장":"명언 추가"}</button>
       ${editing?'<button class="btn ghost" id="qa_cancelBtn">취소</button>':""}
@@ -5778,6 +5818,7 @@ function renderQuoteAdminList(){
       <div>
         <div class="mi-ref">${escapeHtml(q.author||"작자 미상")}</div>
         <div class="mi-text">"${escapeHtml(q.text||"")}"</div>
+        ${q.theme?`<div class="quote-source">${escapeHtml(q.theme)}</div>`:""}
       </div>
       <div class="mem-actions">
         <button class="icon-btn" data-qaedit="${q.id}" title="수정">✎</button>
@@ -5830,19 +5871,21 @@ async function bindQuoteAdminSection(){
 async function saveQuoteFromForm(){
   const text = document.getElementById("qa_text").value.trim();
   const author = document.getElementById("qa_author").value.trim();
+  const themeRaw = document.getElementById("qa_theme").value;
+  const theme = QUOTE_THEMES.includes(themeRaw) ? themeRaw : "";
   if(!text){ showToast("명언 내용을 입력해 주세요."); return; }
   const btn = document.getElementById("qa_saveBtn");
   btn.disabled = true;
   try{
     if(quoteAdminEditId){
-      const data = { text, author };
+      const data = { text, author, theme };
       await db.collection("quotes").doc(quoteAdminEditId).set(data, {merge:true});
       const idx = adminQuotes.findIndex(q=>q.id===quoteAdminEditId);
       if(idx>=0) adminQuotes[idx] = {...adminQuotes[idx], ...data};
       showToast("명언을 수정했어요.");
       quoteAdminEditId = null;
     } else {
-      const data = { text, author, order: Date.now() };
+      const data = { text, author, theme, order: Date.now() };
       const ref = await db.collection("quotes").add(data);
       adminQuotes.push({id:ref.id, ...data});
       showToast("명언을 추가했어요.");
@@ -5989,16 +6032,27 @@ function bindAccount(){
    ========================================================= */
 function renderQuotes(){
   const list = getAllQuotes();
+  const filter = QUOTE_THEMES.includes(ui.quoteTheme) ? ui.quoteTheme : "all";
+  const shown = filter==="all" ? list : list.filter(q=>q.theme===filter);
+  const chip = (id, label)=>`<button type="button" class="memtab${filter===id?" active":""}" data-qtheme="${id}">${label}</button>`;
   return `
   <div class="card">
     <div class="section-title">🕯️ 영적 명언 모음</div>
     <p class="section-desc">신앙의 선진들이 남긴 짧은 말씀을 카드로 만나보세요. 홈 화면에는 매일 다른 명언이 랜덤으로 나타나요.</p>
-    <div class="quote-grid">
-      ${list.map(q=>`<div class="quote-card"><p>"${escapeHtml(q.t)}"</p><span>— ${escapeHtml(q.a)}</span></div>`).join("")}
+    <div class="memtabs" id="quoteThemeTabs">
+      ${chip("all", "전체")}
+      ${QUOTE_THEMES.map(th=>chip(th, th)).join("")}
     </div>
+    ${shown.length ? `<div class="quote-grid">
+      ${shown.map(q=>`<div class="quote-card"><p>"${escapeHtml(q.t)}"</p><span>— ${escapeHtml(q.a)}</span>${q.source?`<div class="quote-source">${escapeHtml(q.source)}</div>`:""}</div>`).join("")}
+    </div>` : `<div class="empty">이 주제에 해당하는 명언이 없어요.</div>`}
   </div>`;
 }
 function bindQuotes(){
+  document.querySelectorAll("[data-qtheme]").forEach(b=>b.addEventListener("click",()=>{
+    ui.quoteTheme = b.dataset.qtheme;
+    renderAll();
+  }));
   if(adminQuotes) return;
   loadAdminQuotes().then(()=>{ if(ui.tab==="quotes") renderAll(); });
 }
