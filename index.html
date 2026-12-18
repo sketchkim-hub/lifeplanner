@@ -644,7 +644,7 @@ input,textarea,select{font-family:inherit;}
 }
 .bible-chapters-scroll{max-height:560px;overflow-y:auto;padding-right:6px;}
 .book-select-box{
-  margin:16px 0 14px;padding:16px;border-radius:12px;
+  margin:0 0 14px;padding:16px;border-radius:12px;
   background:rgba(184,134,62,0.08);border:1.5px solid var(--gold);
 }
 .book-select-box label{
@@ -683,11 +683,27 @@ input,textarea,select{font-family:inherit;}
 }
 .bible-note{margin-top:14px;}
 .bible-note textarea{min-height:88px;}
-.bible-search{margin:0 0 16px;}
+.bible-search{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line);}
 .bible-search-row{display:flex;gap:8px;align-items:stretch;}
-.bible-search-row input{flex:1;min-width:0;font-size:16px;}
-.bible-search-row .btn{flex:none;}
-.bible-search-status{min-height:1.3em;font-size:13px;color:var(--ink-soft);margin:0 0 8px;}
+.bible-search-row input{flex:1;min-width:0;font-size:16px;min-height:44px;}
+.bible-search-actions{display:flex;gap:8px;flex:none;align-items:stretch;}
+.bible-search-actions .btn{flex:none;min-height:44px;}
+.bible-search-actions .btn[hidden]{display:none !important;}
+.bible-search-status{min-height:0;font-size:13px;color:var(--ink-soft);margin:0 0 8px;}
+.bible-search-status:empty{display:none;margin:0;}
+.bible-search-panel{
+  margin-top:4px;border:1px solid var(--line);border-radius:12px;
+  background:var(--paper-deep);padding:12px;
+}
+.bible-search-panel[hidden]{display:none !important;}
+.bible-search-panel-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px 12px;
+  flex-wrap:wrap;margin-bottom:10px;
+}
+.bible-search-panel-title{font-size:14px;font-weight:700;color:var(--navy);}
+.bible-search-panel-head .btn{margin-left:auto;min-height:44px;padding:8px 14px;white-space:nowrap;}
+.bible-search-pending{font-size:13px;color:var(--ink-soft);padding:4px 2px 2px;}
+#bibleSearchResults{max-height:min(52vh, 480px);overflow-y:auto;-webkit-overflow-scrolling:touch;}
 .bible-search-hit{
   display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);
   border-radius:10px;padding:11px 12px;margin:0 0 8px;color:inherit;cursor:pointer;
@@ -700,7 +716,8 @@ input,textarea,select{font-family:inherit;}
 .bible-search-jump-label{display:block;margin-top:4px;font-size:12.5px;font-weight:700;color:var(--gold);}
 mark.bible-hit{background:rgba(217,174,110,0.55);color:inherit;border-radius:3px;padding:0 .05em;}
 html[data-theme="dark"] mark.bible-hit{background:rgba(217,174,110,0.38);}
-.bible-search-more{width:100%;margin:2px 0 8px;}
+.bible-search-more{width:100%;margin:10px 0 0;}
+.bible-search-more[hidden]{display:none !important;}
 .bible-search-attr{margin:0 0 10px;}
 .verse.verse-flash{border-radius:8px;animation:verseFlash 1.8s ease;}
 @keyframes verseFlash{
@@ -930,6 +947,16 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
   .badge-card{padding:13px 14px;}
 
   .flip-card{min-height:130px;}
+
+  .book-select-box{padding:14px;}
+  .book-select-box select{font-size:16px;padding:12px 14px;}
+  .bible-search{margin-top:18px;padding-top:14px;}
+  .bible-search-row{flex-wrap:wrap;}
+  .bible-search-row input{flex:1 1 100%;}
+  .bible-search-actions{flex:1 1 100%;}
+  .bible-search-actions .btn{flex:1;}
+  .bible-search-panel{padding:10px;}
+  .bible-search-panel-head .btn{flex:1 1 auto;}
 }
 
 @media(max-width:380px){
@@ -1914,14 +1941,30 @@ function renderBible(){
   return `
   <div class="card">
     <div class="section-title">📖 성경 본문</div>
-    <p class="section-desc">단어나 구절로 찾아보거나, 책을 고른 뒤 장을 눌러 읽어요. 구절을 길게 누르면 형광펜을 칠할 수 있어요. 읽음 표시는 성경읽기표와 함께 저장되고, 장마다 개인 메모를 남겨 둘 수 있어요.</p>
+    <p class="section-desc">책을 고른 뒤 장을 눌러 읽어요. 단어나 구절은 아래 본문 검색에서 찾아요. 구절을 길게 누르면 형광펜을 칠할 수 있어요. 읽음 표시는 성경읽기표와 함께 저장되고, 장마다 개인 메모를 남겨 둘 수 있어요.</p>
     <div class="notice">${escapeHtml(BIBLE_ATTRIBUTION)}</div>
+    <div class="book-select-box">
+      <label for="bibleBookSelect">📚 어느 책을 읽으시겠어요?</label>
+      <select id="bibleBookSelect">
+        <optgroup label="구약">
+          ${BOOKS.map(([name])=>`<option value="${escapeAttr(name)}">${name}</option>`).join("")}
+        </optgroup>
+        <optgroup label="신약">
+          ${NT_BOOKS.map(([name])=>`<option value="${escapeAttr(name)}">${name}</option>`).join("")}
+        </optgroup>
+      </select>
+    </div>
+    <div id="bibleBookProgress" class="progress-label" style="margin-bottom:10px;"></div>
+    <div id="chapterGrid" class="chapter-grid"></div>
     <div class="bible-search">
       <div class="field">
         <label for="bibleSearchInput">본문 검색</label>
         <div class="bible-search-row">
           <input id="bibleSearchInput" type="search" inputmode="search" placeholder="예: 사랑, 두려워 말라, 요 3:16" autocomplete="off" enterkeyhint="search">
-          <button class="btn gold" type="button" id="bibleSearchBtn">검색</button>
+          <div class="bible-search-actions">
+            <button class="btn outline" type="button" id="bibleSearchClear" hidden>지우기</button>
+            <button class="btn gold" type="button" id="bibleSearchBtn">검색</button>
+          </div>
         </div>
       </div>
       <div class="field">
@@ -1940,22 +1983,15 @@ function renderBible(){
       </div>
       <div id="bibleSearchStatus" class="bible-search-status" aria-live="polite"></div>
       <p class="bible-attr bible-search-attr">${escapeHtml(BIBLE_ATTRIBUTION)}</p>
-      <div id="bibleSearchResults"></div>
-      <button type="button" class="btn outline bible-search-more" id="bibleSearchMore" hidden>더 보기</button>
+      <div id="bibleSearchPanel" class="bible-search-panel" hidden>
+        <div class="bible-search-panel-head">
+          <span class="bible-search-panel-title">검색결과</span>
+          <button type="button" class="btn outline" id="bibleSearchClose">검색결과 닫기</button>
+        </div>
+        <div id="bibleSearchResults"></div>
+        <button type="button" class="btn outline bible-search-more" id="bibleSearchMore" hidden>더 보기</button>
+      </div>
     </div>
-    <div class="book-select-box">
-      <label for="bibleBookSelect">📚 어느 책을 읽으시겠어요?</label>
-      <select id="bibleBookSelect">
-        <optgroup label="구약">
-          ${BOOKS.map(([name])=>`<option value="${escapeAttr(name)}">${name}</option>`).join("")}
-        </optgroup>
-        <optgroup label="신약">
-          ${NT_BOOKS.map(([name])=>`<option value="${escapeAttr(name)}">${name}</option>`).join("")}
-        </optgroup>
-      </select>
-    </div>
-    <div id="bibleBookProgress" class="progress-label" style="margin-bottom:10px;"></div>
-    <div id="chapterGrid" class="chapter-grid"></div>
   </div>`;
 }
 function getBookChapterCount(name){
@@ -2705,17 +2741,28 @@ function renderSearchHit(hit){
     <span class="bible-search-text">${BibleSearch.highlightHtml(hit.text, hit.ranges)}</span>
   </button>`;
 }
+function bibleSearchResultsOpen(){
+  if(bibleSearch.running) return true;
+  if(bibleSearch.hits.length) return true;
+  return bibleSearch.touched && !bibleSearch.message;
+}
 function paintBibleSearchResults(){
+  const panel = document.getElementById("bibleSearchPanel");
   const box = document.getElementById("bibleSearchResults");
   const more = document.getElementById("bibleSearchMore");
   if(!box) return;
+  const open = bibleSearchResultsOpen();
+  if(panel) panel.hidden = !open;
+  if(!open){
+    box.innerHTML = "";
+    if(more) more.hidden = true;
+    return;
+  }
   const hits = bibleSearch.hits.slice(0, bibleSearch.shown);
   if(!hits.length){
-    if(bibleSearch.running || bibleSearch.message) box.innerHTML = "";
-    else {
-      const hint = bibleSearch.touched ? "해당하는 구절이 없어요." : "단어나 구절을 검색해 보세요.";
-      box.innerHTML = `<div class="empty">${escapeHtml(hint)}</div>`;
-    }
+    if(bibleSearch.running) box.innerHTML = `<div class="bible-search-pending">검색 중…</div>`;
+    else if(bibleSearch.message) box.innerHTML = "";
+    else box.innerHTML = `<div class="empty">해당하는 구절이 없어요.</div>`;
     if(more) more.hidden = true;
     return;
   }
@@ -2726,11 +2773,38 @@ function paintBibleSearchResults(){
     more.textContent = rest > 0 ? `더 보기 (${bibleSearch.shown}/${bibleSearch.hits.length})` : "더 보기";
   }
 }
+function syncBibleSearchClear(){
+  const input = document.getElementById("bibleSearchInput");
+  const clearBtn = document.getElementById("bibleSearchClear");
+  if(!clearBtn) return;
+  clearBtn.hidden = !(input && input.value.trim());
+}
 function paintBibleSearch(){
   paintBibleSearchStatus();
   paintBibleSearchResults();
+  syncBibleSearchClear();
   const btn = document.getElementById("bibleSearchBtn");
   if(btn) btn.disabled = !!bibleSearch.running;
+}
+function clearBibleSearch(opts){
+  if(bibleSearch.clearing) return;
+  bibleSearch.clearing = true;
+  bibleSearch.seq++;
+  bibleSearch.query = "";
+  bibleSearch.hits = [];
+  bibleSearch.shown = 0;
+  bibleSearch.textCount = 0;
+  bibleSearch.running = false;
+  bibleSearch.loaded = 0;
+  bibleSearch.totalBooks = 0;
+  bibleSearch.failed = 0;
+  bibleSearch.message = "";
+  bibleSearch.touched = false;
+  const input = document.getElementById("bibleSearchInput");
+  if(input) input.value = "";
+  paintBibleSearch();
+  bibleSearch.clearing = false;
+  if(opts && opts.focus && input) input.focus();
 }
 function openBibleSearchResult(bookName, chapter, verse){
   if(!bookName || !chapter) return;
@@ -2738,6 +2812,7 @@ function openBibleSearchResult(bookName, chapter, verse){
   const sel = document.getElementById("bibleBookSelect");
   if(sel) sel.value = bookName;
   renderBibleChapters();
+  clearBibleSearch();
   openChapterViewModal(bookName, chapter, verse || null);
 }
 async function runBibleSearch(){
@@ -2835,12 +2910,22 @@ function bindBible(){
   const input = document.getElementById("bibleSearchInput");
   const scopeEl = document.getElementById("bibleSearchScope");
   const btn = document.getElementById("bibleSearchBtn");
+  const clearBtn = document.getElementById("bibleSearchClear");
+  const closeBtn = document.getElementById("bibleSearchClose");
   const more = document.getElementById("bibleSearchMore");
   const results = document.getElementById("bibleSearchResults");
   if(input){
     input.value = bibleSearch.query;
     input.addEventListener("keydown",(e)=>{
       if(e.key==="Enter"){ e.preventDefault(); runBibleSearch(); }
+      else if(e.key==="Escape"){ e.preventDefault(); clearBibleSearch(); }
+    });
+    input.addEventListener("input",(e)=>{
+      if(e.isComposing || bibleSearch.clearing) return;
+      if(!input.value.trim()) clearBibleSearch();
+    });
+    input.addEventListener("search",()=>{
+      if(!input.value.trim()) clearBibleSearch();
     });
   }
   if(scopeEl){
@@ -2848,6 +2933,8 @@ function bindBible(){
     scopeEl.addEventListener("change",()=>{ bibleSearch.scope = scopeEl.value; });
   }
   if(btn) btn.addEventListener("click",()=>{ runBibleSearch(); });
+  if(clearBtn) clearBtn.addEventListener("click",()=>{ clearBibleSearch({focus:true}); });
+  if(closeBtn) closeBtn.addEventListener("click",()=>{ clearBibleSearch({focus:true}); });
   if(more) more.addEventListener("click",()=>{
     bibleSearch.shown = Math.min(bibleSearch.hits.length, bibleSearch.shown + BIBLE_SEARCH_PAGE);
     paintBibleSearchResults();
