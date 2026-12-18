@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
@@ -190,6 +190,8 @@ console.log("verify-tts-split: ok");
 
 function loadPageInChrome(filePath, bin) {
   const url = "file://" + filePath;
+  // Chrome 136+ refuses --remote-debugging-port on the default profile.
+  const profile = mkdtempSync(path.join(tmpdir(), "lp-tts-chrome-"));
   return new Promise((resolve, reject) => {
     const port = 9333;
     const chrome = spawn(bin, [
@@ -198,15 +200,26 @@ function loadPageInChrome(filePath, bin) {
       "--disable-gpu",
       "--disable-dev-shm-usage",
       `--remote-debugging-port=${port}`,
+      "--user-data-dir=" + profile,
       "about:blank"
     ], { stdio: "ignore" });
-    const killer = setTimeout(() => {
-      chrome.kill("SIGKILL");
-      reject(new Error("chrome timed out"));
+    let settled = false;
+    let killer;
+    const finish = (fn) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killer);
+      try { chrome.kill("SIGKILL"); } catch { /* already exited */ }
+      setTimeout(() => {
+        try { rmSync(profile, { recursive: true, force: true }); } catch { /* already removed */ }
+        fn();
+      }, 200);
+    };
+    killer = setTimeout(() => {
+      finish(() => reject(new Error("chrome timed out")));
     }, 25000);
     chrome.on("error", (err) => {
-      clearTimeout(killer);
-      reject(err);
+      finish(() => reject(err));
     });
     (async () => {
       try {
@@ -273,13 +286,9 @@ function loadPageInChrome(filePath, bin) {
         errors.push(...pageErrorsLocal);
         pageWs.close();
         browser.close();
-        clearTimeout(killer);
-        chrome.kill("SIGKILL");
-        resolve(errors);
+        finish(() => resolve(errors));
       } catch (err) {
-        clearTimeout(killer);
-        chrome.kill("SIGKILL");
-        reject(err);
+        finish(() => reject(err));
       }
     })();
   });
