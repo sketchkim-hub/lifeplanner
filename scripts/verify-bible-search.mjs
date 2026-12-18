@@ -3,8 +3,10 @@
  * The verse strings are only read. Nothing in bible/ is written.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
 import { readFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -43,7 +45,7 @@ function plain(html) {
 
 const html = readFileSync(path.join(root, "index.html"), "utf8");
 const sw = readFileSync(path.join(root, "sw.js"), "utf8");
-assert.match(sw, /deungbul-cache-v19/);
+assert.match(sw, /deungbul-cache-v20/);
 assert.doesNotMatch(sw, /deungbul-cache-v13/);
 assert.match(sw, /\.\/bible-search\.js/);
 assert.match(html, /<script src="bible-search\.js"><\/script>/);
@@ -51,6 +53,25 @@ assert.match(html, /function stripVerseNumbersForTTS/);
 assert.match(html, /function toggleTTS/);
 assert.match(html, /function stopTTS/);
 assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다\./);
+
+const bibleBlock = html.slice(html.indexOf("function renderBible()"), html.indexOf("function getBookChapterCount"));
+const noticeAt = bibleBlock.indexOf("BIBLE_ATTRIBUTION");
+const pickerAt = bibleBlock.indexOf("어느 책을 읽으시겠어요");
+const gridAt = bibleBlock.indexOf('id="chapterGrid"');
+const searchAt = bibleBlock.indexOf(">본문 검색<");
+assert.ok(noticeAt !== -1 && noticeAt < pickerAt, "copyright notice stays above the book picker");
+assert.ok(pickerAt !== -1 && pickerAt < gridAt, "book picker stays above the chapter buttons");
+assert.ok(gridAt !== -1 && gridAt < searchAt, "book/chapter picker stays above 본문 검색");
+assert.match(bibleBlock, /id="bibleSearchPanel"/);
+assert.match(bibleBlock, /id="bibleSearchClose"/);
+assert.match(bibleBlock, /검색결과 닫기/);
+assert.match(bibleBlock, /id="bibleSearchClear"/);
+assert.match(bibleBlock, />지우기</);
+assert.match(html, /function clearBibleSearch/);
+assert.match(html, /function bibleSearchResultsOpen/);
+assert.match(html, /else if\(e\.key==="Escape"\)\{ e\.preventDefault\(\); clearBibleSearch\(\); \}/);
+assert.match(html, /openBibleSearchResult\(hit\.dataset\.book, chapter, verse\)/);
+assert.match(html, /clearBibleSearch\(\);\s*openChapterViewModal/);
 
 function tuples(name) {
   const m = html.match(new RegExp("const " + name + " = \\[([\\s\\S]*?)\\];"));
@@ -200,4 +221,536 @@ scripts.forEach((src, i) => {
 const self = spawnSync(process.execPath, ["--check", path.join(root, "bible-search.js")], { encoding: "utf8" });
 assert.equal(self.status, 0, self.stderr);
 
+await verifySearchUi();
+
 console.log("verify-bible-search: ok");
+
+function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const which = spawnSync("bash", ["-lc", "command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser"], { encoding: "utf8" });
+  if (which.status !== 0) return "";
+  return which.stdout.trim().split("\n")[0];
+}
+
+function onceOpen(ws) {
+  return new Promise((resolve, reject) => {
+    ws.addEventListener("open", () => resolve());
+    ws.addEventListener("error", () => reject(new Error("devtools websocket failed")));
+  });
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitFor(fn, timeout) {
+  const deadline = Date.now() + timeout;
+  let last = null;
+  while (Date.now() < deadline) {
+    const value = await fn();
+    if (value) return value;
+    last = value;
+    await delay(150);
+  }
+  throw new Error("timed out waiting for the page: " + JSON.stringify(last));
+}
+
+async function saveShot(send, name) {
+  const dir = "/opt/cursor/artifacts";
+  try {
+    await mkdir(dir, { recursive: true });
+  } catch {
+    return;
+  }
+  const shot = await send("Page.captureScreenshot", { format: "png" });
+  if (!shot || !shot.data) return;
+  await writeFile(path.join(dir, name), Buffer.from(shot.data, "base64"));
+  console.log("screenshot:", path.join(dir, name));
+}
+
+async function verifySearchUi() {
+  const chromeBin = findChrome();
+  assert.ok(chromeBin, "bible search UI check needs Chrome or Chromium");
+
+  const types = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".webmanifest": "application/manifest+json"
+  };
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, "http://127.0.0.1");
+      let pathname = decodeURIComponent(url.pathname);
+      if (pathname.endsWith("/")) pathname += "index.html";
+      const file = path.normalize(path.join(root, pathname));
+      if (file !== root && !file.startsWith(root + path.sep)) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      const data = await readFile(file);
+      res.writeHead(200, {
+        "Content-Type": types[path.extname(file)] || "application/octet-stream",
+        "Cache-Control": "no-store"
+      });
+      res.end(data);
+    } catch {
+      res.writeHead(404);
+      res.end("not found");
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const pageUrl = "http://127.0.0.1:" + server.address().port + "/index.html";
+  const profile = await mkdtemp(path.join(tmpdir(), "lp-bible-search-"));
+  const chrome = spawn(chromeBin, [
+    "--headless=new",
+    "--disable-gpu",
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--no-first-run",
+    "--disable-extensions",
+    "--disable-sync",
+    "--remote-debugging-port=0",
+    "--user-data-dir=" + profile,
+    "about:blank"
+  ], { stdio: ["ignore", "pipe", "pipe"] });
+
+  const errors = [];
+  let pageWs = null;
+  function track(kind, text) {
+    const line = String(text || "").trim();
+    if (!line) return;
+    errors.push(kind + ": " + line);
+  }
+
+  try {
+    const listen = await new Promise((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(() => reject(new Error("Chrome did not open a DevTools port\n" + buf)), 15000);
+      const onData = (chunk) => {
+        buf += chunk.toString();
+        const found = buf.match(/DevTools listening on (ws:\/\/\S+)/);
+        if (found) {
+          clearTimeout(timer);
+          resolve(found[1]);
+        }
+      };
+      chrome.stdout.on("data", onData);
+      chrome.stderr.on("data", onData);
+      chrome.on("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error("Chrome exited early (" + code + ")\n" + buf));
+      });
+    });
+    const port = new URL(listen).port;
+    const created = await fetch("http://127.0.0.1:" + port + "/json/new?about:blank", { method: "PUT" });
+    const tab = await created.json();
+    assert.ok(tab.webSocketDebuggerUrl, "debugger page target");
+    pageWs = new WebSocket(tab.webSocketDebuggerUrl);
+    await onceOpen(pageWs);
+    let id = 0;
+    const pending = new Map();
+    let loadFired = false;
+    pageWs.addEventListener("message", (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && pending.has(msg.id)) {
+        pending.get(msg.id)(msg);
+        pending.delete(msg.id);
+        return;
+      }
+      if (msg.method === "Page.loadEventFired") loadFired = true;
+      if (msg.method === "Runtime.exceptionThrown") {
+        const d = msg.params.exceptionDetails || {};
+        track("exception", (d.exception && (d.exception.description || d.exception.value)) || d.text);
+      }
+      if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
+        track("console", (msg.params.args || []).map((a) => a.value || a.description || a.type || "").join(" "));
+      }
+      if (msg.method === "Log.entryAdded" && msg.params.entry && msg.params.entry.level === "error") {
+        track("log", msg.params.entry.text);
+      }
+    });
+    const send = (method, params) => new Promise((resolve, reject) => {
+      const callId = ++id;
+      const timer = setTimeout(() => {
+        pending.delete(callId);
+        reject(new Error("CDP timeout: " + method));
+      }, 20000);
+      pending.set(callId, (msg) => {
+        clearTimeout(timer);
+        if (msg.error) reject(new Error(method + " " + JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      });
+      pageWs.send(JSON.stringify({ id: callId, method, params }));
+    });
+    const evaluate = async (expression) => {
+      const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+      if (result.exceptionDetails) {
+        const d = result.exceptionDetails;
+        throw new Error((d.exception && (d.exception.description || d.exception.value)) || d.text || "evaluate failed");
+      }
+      return result.result && result.result.value;
+    };
+
+    async function openBible(width, height, mobile) {
+      await send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: mobile ? 2 : 1,
+        mobile: !!mobile
+      });
+      loadFired = false;
+      await send("Page.navigate", { url: pageUrl });
+      const loadDeadline = Date.now() + 15000;
+      while (!loadFired) {
+        if (Date.now() > loadDeadline) throw new Error("page load timed out");
+        await delay(100);
+      }
+      await evaluate(`new Promise((resolve) => {
+        const ready = () => {
+          const loading = document.getElementById("authLoading");
+          const auth = document.getElementById("authScreen");
+          return (!loading || loading.style.display === "none") && auth && auth.style.display === "flex";
+        };
+        if (ready()) { resolve(true); return; }
+        const timer = setInterval(() => { if (ready()) { clearInterval(timer); resolve(true); } }, 100);
+        setTimeout(() => { clearInterval(timer); resolve(false); }, 12000);
+      })`);
+      return evaluate(`(() => {
+        window.confirm = () => true;
+        document.getElementById("authScreen").style.display = "none";
+        document.getElementById("mainApp").style.display = "block";
+        ui.tab = "bible";
+        renderAll();
+        const card = document.querySelector("#panels .card");
+        const notice = card.querySelector(".notice");
+        const picker = card.querySelector(".book-select-box");
+        const grid = document.getElementById("chapterGrid");
+        const search = card.querySelector(".bible-search");
+        const panel = document.getElementById("bibleSearchPanel");
+        const results = document.getElementById("bibleSearchResults");
+        const row = card.querySelector(".bible-search-row");
+        const closeBtn = document.getElementById("bibleSearchClose");
+        const clearBtn = document.getElementById("bibleSearchClear");
+        const order = notice.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING
+          && picker.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING
+          && grid.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING;
+        const nr = notice.getBoundingClientRect();
+        const pr = picker.getBoundingClientRect();
+        const gr = grid.getBoundingClientRect();
+        const sr = search.getBoundingClientRect();
+        return {
+          order: !!order,
+          noticeText: notice ? notice.textContent : "",
+          stacked: nr.bottom <= pr.top + 1 && pr.bottom <= gr.top + 1 && gr.bottom <= sr.top + 1,
+          gapPicker: Math.round(pr.top - nr.bottom),
+          gapSearch: Math.round(sr.top - gr.bottom),
+          panelHidden: !!(panel && panel.hidden),
+          resultsEmpty: !!(results && results.innerHTML.trim() === ""),
+          resultsDisplay: panel ? getComputedStyle(panel).display : "",
+          closeText: closeBtn ? closeBtn.textContent : "",
+          clearHidden: !!(clearBtn && clearBtn.hidden),
+          cardOverflow: card.scrollWidth - card.clientWidth,
+          rowOverflow: row.scrollWidth - row.clientWidth,
+          searchLabel: card.querySelector("label[for='bibleSearchInput']") ? card.querySelector("label[for='bibleSearchInput']").textContent : "",
+          pickerLabel: card.querySelector("label[for='bibleBookSelect']") ? card.querySelector("label[for='bibleBookSelect']").textContent : ""
+        };
+      })()`);
+    }
+
+    await send("Page.enable");
+    await send("Runtime.enable");
+    await send("Log.enable");
+
+    const mobileLayout = await openBible(390, 844, true);
+    assert.equal(mobileLayout.order, true, "mobile DOM order");
+    assert.match(mobileLayout.noticeText, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다\./);
+    assert.equal(mobileLayout.pickerLabel.includes("어느 책을 읽으시겠어요"), true);
+    assert.equal(mobileLayout.searchLabel, "본문 검색");
+    assert.equal(mobileLayout.stacked, true, "mobile stack " + JSON.stringify(mobileLayout));
+    assert.ok(mobileLayout.gapPicker >= 8 && mobileLayout.gapPicker <= 40, "mobile picker gap " + mobileLayout.gapPicker);
+    assert.ok(mobileLayout.gapSearch >= 8 && mobileLayout.gapSearch <= 48, "mobile search gap " + mobileLayout.gapSearch);
+    assert.equal(mobileLayout.panelHidden, true);
+    assert.equal(mobileLayout.resultsEmpty, true);
+    assert.equal(mobileLayout.resultsDisplay, "none");
+    assert.equal(mobileLayout.clearHidden, true);
+    assert.equal(mobileLayout.closeText, "검색결과 닫기");
+    assert.ok(mobileLayout.cardOverflow <= 1, "mobile card overflow " + mobileLayout.cardOverflow);
+    assert.ok(mobileLayout.rowOverflow <= 1, "mobile search row overflow " + mobileLayout.rowOverflow);
+    await evaluate(`(() => {
+      const el = document.querySelector(".bible-search");
+      el.scrollIntoView({ block: "end" });
+      return true;
+    })()`);
+    await delay(150);
+    await saveShot(send, "bible-layout-mobile.png");
+
+    const desktopLayout = await openBible(1280, 900, false);
+    assert.equal(desktopLayout.order, true, "desktop DOM order");
+    assert.equal(desktopLayout.stacked, true, "desktop stack " + JSON.stringify(desktopLayout));
+    assert.equal(desktopLayout.panelHidden, true);
+    assert.equal(desktopLayout.resultsEmpty, true);
+    assert.ok(desktopLayout.cardOverflow <= 1, "desktop card overflow " + desktopLayout.cardOverflow);
+    assert.ok(desktopLayout.rowOverflow <= 1, "desktop search row overflow " + desktopLayout.rowOverflow);
+    assert.match(desktopLayout.noticeText, /대한성서공회/);
+    await saveShot(send, "bible-layout-desktop.png");
+
+    const started = await evaluate(`(() => {
+      document.getElementById("bibleSearchInput").value = "독생자";
+      document.getElementById("bibleSearchInput").dispatchEvent(new Event("input", { bubbles: true }));
+      document.getElementById("bibleSearchScope").value = "요한복음";
+      document.getElementById("bibleSearchBtn").click();
+      const panel = document.getElementById("bibleSearchPanel");
+      const clearBtn = document.getElementById("bibleSearchClear");
+      return {
+        status: document.getElementById("bibleSearchStatus").textContent,
+        panelHidden: panel.hidden,
+        clearHidden: clearBtn.hidden,
+        clearText: clearBtn.textContent
+      };
+    })()`);
+    assert.equal(started.status, "검색 중… 0/1");
+    assert.equal(started.panelHidden, false, "results panel opens while searching");
+    assert.equal(started.clearHidden, false);
+    assert.equal(started.clearText, "지우기");
+
+    const found = await waitFor(async () => {
+      const snap = await evaluate(`(() => {
+        const status = document.getElementById("bibleSearchStatus");
+        const panel = document.getElementById("bibleSearchPanel");
+        const box = document.getElementById("bibleSearchResults");
+        const closeBtn = document.getElementById("bibleSearchClose");
+        const clearBtn = document.getElementById("bibleSearchClear");
+        const running = !!(status && status.textContent.indexOf("검색 중") === 0);
+        const hit = box ? box.querySelector('.bible-search-hit[data-book="요한복음"][data-ch="3"][data-verse="16"]') : null;
+        return {
+          running,
+          status: status ? status.textContent : "",
+          html: box ? box.innerHTML : "",
+          panelHidden: !!(panel && panel.hidden),
+          panelDisplay: panel ? getComputedStyle(panel).display : "",
+          closeShown: !!(closeBtn && !panel.hidden && closeBtn.offsetParent),
+          closeText: closeBtn ? closeBtn.textContent : "",
+          closeHeight: closeBtn ? Math.round(closeBtn.getBoundingClientRect().height) : 0,
+          clearShown: !!(clearBtn && clearBtn.offsetParent),
+          hasHit: !!hit
+        };
+      })()`);
+      if (snap.running || !snap.hasHit) return null;
+      return snap;
+    }, 20000);
+    assert.match(found.status, /구절/);
+    assert.match(found.html, /<mark class="bible-hit">독생자<\/mark>/);
+    assert.equal(found.panelHidden, false);
+    assert.notEqual(found.panelDisplay, "none");
+    assert.equal(found.closeShown, true);
+    assert.equal(found.closeText, "검색결과 닫기");
+    assert.ok(found.closeHeight >= 40, "close button tap height " + found.closeHeight);
+    assert.equal(found.clearShown, true);
+    await evaluate(`document.querySelector(".bible-search").scrollIntoView({block:"center"})`);
+    await delay(150);
+    await saveShot(send, "bible-search-open-desktop.png");
+
+    const closed = await evaluate(`(() => {
+      document.getElementById("bibleSearchClose").click();
+      const panel = document.getElementById("bibleSearchPanel");
+      const box = document.getElementById("bibleSearchResults");
+      const input = document.getElementById("bibleSearchInput");
+      const clearBtn = document.getElementById("bibleSearchClear");
+      return {
+        panelHidden: panel.hidden,
+        display: getComputedStyle(panel).display,
+        html: box.innerHTML,
+        query: input.value,
+        status: document.getElementById("bibleSearchStatus").textContent,
+        clearHidden: clearBtn.hidden,
+        touched: bibleSearch.touched,
+        hits: bibleSearch.hits.length,
+        running: bibleSearch.running
+      };
+    })()`);
+    assert.equal(closed.panelHidden, true);
+    assert.equal(closed.display, "none");
+    assert.equal(closed.html, "");
+    assert.equal(closed.query, "");
+    assert.equal(closed.status, "");
+    assert.equal(closed.clearHidden, true);
+    assert.equal(closed.touched, false);
+    assert.equal(closed.hits, 0);
+    assert.equal(closed.running, false);
+
+    await evaluate(`(() => {
+      document.getElementById("bibleSearchInput").value = "독생자";
+      document.getElementById("bibleSearchScope").value = "요한복음";
+      document.getElementById("bibleSearchBtn").click();
+      return true;
+    })()`);
+    await waitFor(async () => {
+      const ready = await evaluate(`(() => {
+        const hit = document.querySelector('#bibleSearchResults .bible-search-hit[data-book="요한복음"][data-ch="3"][data-verse="16"]');
+        const running = document.getElementById("bibleSearchStatus").textContent.indexOf("검색 중") === 0;
+        return !running && !!hit;
+      })()`);
+      return ready || null;
+    }, 20000);
+    await evaluate(`document.querySelector('#bibleSearchResults .bible-search-hit[data-book="요한복음"][data-ch="3"][data-verse="16"]').click()`);
+    const jumped = await waitFor(async () => {
+      const text = await evaluate(`(() => {
+        const el = document.querySelector("#modalBody .verse.verse-flash");
+        const open = document.getElementById("modalBackdrop").classList.contains("open");
+        const panel = document.getElementById("bibleSearchPanel");
+        const box = document.getElementById("bibleSearchResults");
+        return {
+          open,
+          text: el ? el.innerText : "",
+          num: el ? el.getAttribute("data-verse") : "",
+          panelHidden: !!(panel && panel.hidden),
+          display: panel ? getComputedStyle(panel).display : "",
+          html: box ? box.innerHTML : "",
+          hits: bibleSearch.hits.length
+        };
+      })()`);
+      return text && text.open && text.num === "16" ? text : null;
+    }, 8000);
+    assert.match(jumped.text, /독생자/);
+    assert.equal(jumped.panelHidden, true);
+    assert.equal(jumped.display, "none");
+    assert.equal(jumped.html, "");
+    assert.equal(jumped.hits, 0);
+
+    await evaluate(`document.getElementById("modalClose").click()`);
+    await evaluate(`(() => {
+      const input = document.getElementById("bibleSearchInput");
+      input.value = "독생자";
+      document.getElementById("bibleSearchScope").value = "요한복음";
+      document.getElementById("bibleSearchBtn").click();
+      return true;
+    })()`);
+    await waitFor(async () => {
+      const ready = await evaluate(`(() => {
+        const hit = document.querySelector("#bibleSearchResults .bible-search-hit");
+        const running = document.getElementById("bibleSearchStatus").textContent.indexOf("검색 중") === 0;
+        return !running && !!hit;
+      })()`);
+      return ready || null;
+    }, 20000);
+    const escaped = await evaluate(`(() => {
+      const input = document.getElementById("bibleSearchInput");
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      const panel = document.getElementById("bibleSearchPanel");
+      return {
+        panelHidden: panel.hidden,
+        display: getComputedStyle(panel).display,
+        html: document.getElementById("bibleSearchResults").innerHTML,
+        query: input.value
+      };
+    })()`);
+    assert.equal(escaped.panelHidden, true);
+    assert.equal(escaped.display, "none");
+    assert.equal(escaped.html, "");
+    assert.equal(escaped.query, "");
+
+    await evaluate(`(() => {
+      document.getElementById("bibleSearchInput").value = "독생자";
+      document.getElementById("bibleSearchScope").value = "요한복음";
+      document.getElementById("bibleSearchBtn").click();
+      return true;
+    })()`);
+    await waitFor(async () => {
+      const ready = await evaluate(`(() => {
+        const hit = document.querySelector("#bibleSearchResults .bible-search-hit");
+        const running = document.getElementById("bibleSearchStatus").textContent.indexOf("검색 중") === 0;
+        return !running && !!hit;
+      })()`);
+      return ready || null;
+    }, 20000);
+    const cleared = await evaluate(`(() => {
+      const input = document.getElementById("bibleSearchInput");
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const panel = document.getElementById("bibleSearchPanel");
+      return {
+        panelHidden: panel.hidden,
+        display: getComputedStyle(panel).display,
+        html: document.getElementById("bibleSearchResults").innerHTML,
+        query: input.value,
+        clearHidden: document.getElementById("bibleSearchClear").hidden
+      };
+    })()`);
+    assert.equal(cleared.panelHidden, true);
+    assert.equal(cleared.display, "none");
+    assert.equal(cleared.html, "");
+    assert.equal(cleared.query, "");
+    assert.equal(cleared.clearHidden, true);
+
+    await send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true
+    });
+    await evaluate(`(() => {
+      document.getElementById("bibleSearchInput").value = "사랑";
+      document.getElementById("bibleSearchScope").value = "요한복음";
+      document.getElementById("bibleSearchBtn").click();
+      return true;
+    })()`);
+    await waitFor(async () => {
+      const ready = await evaluate(`(() => {
+        const running = document.getElementById("bibleSearchStatus").textContent.indexOf("검색 중") === 0;
+        const closeBtn = document.getElementById("bibleSearchClose");
+        return !running && closeBtn && closeBtn.offsetParent ? true : null;
+      })()`);
+      return ready;
+    }, 20000);
+    const mobileOpen = await evaluate(`(() => {
+      document.querySelector(".bible-search").scrollIntoView({ block: "start" });
+      const panel = document.getElementById("bibleSearchPanel");
+      const closeBtn = document.getElementById("bibleSearchClose");
+      const clearBtn = document.getElementById("bibleSearchClear");
+      const searchBtn = document.getElementById("bibleSearchBtn");
+      const card = document.querySelector("#panels .card");
+      return {
+        panelHidden: panel.hidden,
+        closeHeight: Math.round(closeBtn.getBoundingClientRect().height),
+        clearHeight: Math.round(clearBtn.getBoundingClientRect().height),
+        searchHeight: Math.round(searchBtn.getBoundingClientRect().height),
+        cardOverflow: card.scrollWidth - card.clientWidth,
+        closeText: closeBtn.textContent
+      };
+    })()`);
+    assert.equal(mobileOpen.panelHidden, false);
+    assert.ok(mobileOpen.closeHeight >= 40, "mobile close height " + mobileOpen.closeHeight);
+    assert.ok(mobileOpen.clearHeight >= 40, "mobile clear height " + mobileOpen.clearHeight);
+    assert.ok(mobileOpen.searchHeight >= 40, "mobile search height " + mobileOpen.searchHeight);
+    assert.ok(mobileOpen.cardOverflow <= 1, "mobile open overflow " + mobileOpen.cardOverflow);
+    await delay(200);
+    await saveShot(send, "bible-search-open-mobile.png");
+    await evaluate(`document.getElementById("bibleSearchClear").click()`);
+    const mobileCleared = await evaluate(`(() => {
+      const panel = document.getElementById("bibleSearchPanel");
+      return {
+        panelHidden: panel.hidden,
+        display: getComputedStyle(panel).display,
+        html: document.getElementById("bibleSearchResults").innerHTML
+      };
+    })()`);
+    assert.equal(mobileCleared.panelHidden, true);
+    assert.equal(mobileCleared.display, "none");
+    assert.equal(mobileCleared.html, "");
+    await delay(100);
+    await saveShot(send, "bible-search-closed-mobile.png");
+
+    assert.deepEqual(errors, [], "console errors:\n" + errors.join("\n"));
+    console.log("verify-bible-search: ui ok");
+  } finally {
+    try { if (pageWs) pageWs.close(); } catch { /* already closed */ }
+    chrome.kill("SIGKILL");
+    server.close();
+    await delay(200);
+    await rm(profile, { recursive: true, force: true }).catch(() => {});
+  }
+}
