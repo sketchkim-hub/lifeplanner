@@ -1907,8 +1907,8 @@ function renderHome(){
       <div class="flip-zone">
         <div class="flip-card" id="homeFlip">
           <div class="flip-face flip-front">
-            <div class="card-text" style="font-family:'Noto Serif KR',serif;">"${q.t}"</div>
-            <div class="card-author">— ${q.a}</div>
+            <div class="card-text" style="font-family:'Noto Serif KR',serif;">"${escapeHtml(q.t)}"</div>
+            <div class="card-author">— ${escapeHtml(q.a)}</div>
             <div class="flip-hint">카드를 눌러 뒤집어 보세요</div>
           </div>
           <div class="flip-face flip-back">
