@@ -674,6 +674,7 @@ input,textarea,select{font-family:inherit;}
 }
 .ch-cell:focus{outline:2px solid var(--gold-soft);outline-offset:1px;}
 .verse{display:flex;gap:8px;align-items:flex-start;margin:0 0 9px;-webkit-touch-callout:none;}
+.verse:not(.placeholder){cursor:pointer;}
 .verse-num{flex:none;min-width:1.7em;font-size:11px;font-weight:700;color:var(--gold);padding-top:6px;}
 .verse-body{font-family:'Noto Serif KR',serif;font-size:15.5px;line-height:1.85;-webkit-user-select:text;user-select:text;}
 .verse.placeholder .verse-body{color:var(--ink-soft);font-family:'Noto Sans KR',sans-serif;font-size:13px;}
@@ -1080,6 +1081,7 @@ body.pv-open{overflow:hidden;}
 <script src="tts-speech.js"></script>
 <script src="bible-search.js"></script>
 <script src="bible-marks.js"></script>
+<script src="bible-copy.js"></script>
 <script src="bible-nav.js"></script>
 <script src="calendar-holidays-data.js"></script>
 <script src="calendar-holidays.js"></script>
@@ -1941,7 +1943,7 @@ function renderBible(){
   return `
   <div class="card">
     <div class="section-title">📖 성경 본문</div>
-    <p class="section-desc">책을 고른 뒤 장을 눌러 읽어요. 단어나 구절은 아래 본문 검색에서 찾아요. 구절을 길게 누르면 형광펜을 칠할 수 있어요. 읽음 표시는 성경읽기표와 함께 저장되고, 장마다 개인 메모를 남겨 둘 수 있어요.</p>
+    <p class="section-desc">책을 고른 뒤 장을 눌러 읽어요. 단어나 구절은 아래 본문 검색에서 찾아요. 구절을 탭하면 복사되고, 길게 누르면 형광펜을 칠할 수 있어요. 읽음 표시는 성경읽기표와 함께 저장되고, 장마다 개인 메모를 남겨 둘 수 있어요.</p>
     <div class="notice">${escapeHtml(BIBLE_ATTRIBUTION)}</div>
     <div class="book-select-box">
       <label for="bibleBookSelect">📚 어느 책을 읽으시겠어요?</label>
@@ -2445,7 +2447,7 @@ function paintChapter(bookName, chapterNum, focusVerse){
     </div>
     <p style="font-size:11px;color:var(--ink-soft);margin:10px 0 8px;">재생하면 책 이름과 장을 먼저 안내하고, 이 책의 다음 장까지 이어서 읽어드려요. 문장과 절이 끝나면 잠깐 쉬었다가 다음을 읽어요.</p>
     <p class="bible-attr" style="margin:0 0 12px;">${escapeHtml(BIBLE_ATTRIBUTION)}</p>
-    <p class="verse-hint">구절을 길게 누르면 형광펜 색을 고를 수 있어요.</p>
+    <p class="verse-hint">구절을 탭하면 복사되고, 길게 누르면 형광펜 색을 고를 수 있어요.</p>
     <div class="reader-verses" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}">${body}</div>
     <div class="chapter-read-end">
       <label class="ch-read-check"><input type="checkbox" data-viewread="1" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}" ${isRead?"checked":""}> 이 장 읽음</label>
@@ -2616,17 +2618,62 @@ function setVerseHighlight(book, chapter, verse, color){
     if(applied) el.classList.add("hl-"+applied);
   });
 }
+function verseCopyText(book, chapter, verse, verseEl){
+  const verses = bibleVerses(book, chapter);
+  const stored = verses && verses[verse-1];
+  if(typeof stored==="string" && stored && !isVerseMarker(stored)) return stored;
+  if(typeof BibleCopy!=="undefined") return BibleCopy.verseBodyText(verseEl);
+  const body = verseEl && verseEl.querySelector ? verseEl.querySelector(".verse-body") : null;
+  return body && typeof body.textContent==="string" ? body.textContent : "";
+}
+async function copyVerseFromTap(verseEl){
+  if(typeof BibleCopy==="undefined" || !verseEl || !verseEl.isConnected) return false;
+  if(verseEl.classList.contains("placeholder")) return false;
+  const ctx = verseMarkContext(verseEl);
+  if(!ctx) return false;
+  const text = verseCopyText(ctx.book, ctx.chapter, ctx.verse, verseEl);
+  const payload = BibleCopy.formatPayload(ctx.book, ctx.chapter, ctx.verse, text);
+  if(!payload) return false;
+  const ok = await BibleCopy.writeClipboard(document, payload);
+  if(!ok){
+    showToast(BibleCopy.failToastText());
+    return false;
+  }
+  BibleCopy.flashVerse(verseEl);
+  showToast(BibleCopy.toastText(ctx.book, ctx.chapter, ctx.verse));
+  return true;
+}
+function shouldCopyVerseTap(press, e){
+  if(!press || press.moved || press.longPress || press.popupWasOpen) return false;
+  if(!press.verse || !press.verse.isConnected || press.verse.classList.contains("placeholder")) return false;
+  if(typeof BibleCopy==="undefined") return false;
+  if(BibleCopy.isInteractiveTarget(e && e.target)) return false;
+  if(press.selectedAtStart) return false;
+  if(BibleCopy.hasNonEmptySelection(window)) return false;
+  if(BibleCopy.highlightPopupOpen(document) || hlTarget) return false;
+  return !BibleCopy.shouldSkipCopy({
+    moved: press.moved,
+    longPress: press.longPress,
+    popupOpen: press.popupWasOpen,
+    placeholder: press.verse.classList.contains("placeholder"),
+    interactive: BibleCopy.isInteractiveTarget(e && e.target),
+    selectedText: press.selectedAtStart || BibleCopy.selectedText(window)
+  });
+}
 function onVersePointerDown(e){
   if(e.pointerType==="mouse" && e.button!==0) return;
   const verse = verseFromEvent(e);
   if(!verse) return;
   clearVersePressTimer();
-  versePress = { id: e.pointerId, x: e.clientX, y: e.clientY, verse, moved: false };
+  const popupWasOpen = !!(hlTarget || (typeof BibleCopy!=="undefined" && BibleCopy.highlightPopupOpen(document)));
+  const selectedAtStart = typeof BibleCopy!=="undefined" ? BibleCopy.selectedText(window) : "";
+  versePress = { id: e.pointerId, x: e.clientX, y: e.clientY, verse, moved: false, longPress: false, popupWasOpen, selectedAtStart };
   versePressTimer = setTimeout(()=>{
     versePressTimer = null;
     const press = versePress;
     versePress = null;
     if(!press || press.moved) return;
+    press.longPress = true;
     if(press.verse && press.verse.isConnected) openHighlightPopup(press.verse);
   }, versePressWait());
 }
@@ -2640,8 +2687,13 @@ function onVersePointerMove(e){
 }
 function onVersePointerEnd(e){
   if(!versePress || e.pointerId!==versePress.id) return;
+  const press = versePress;
+  const moved = press.moved || pressMoved(e);
   clearVersePressTimer();
   versePress = null;
+  if(moved) return;
+  if(!shouldCopyVerseTap(press, e)) return;
+  copyVerseFromTap(press.verse);
 }
 function onVersePointerCancel(e){
   if(!versePress || e.pointerId!==versePress.id) return;
@@ -2657,6 +2709,7 @@ function onVerseContextMenu(e){
   e.preventDefault();
   if(versePress && versePress.verse===verse && !versePress.moved){
     clearVersePressTimer();
+    versePress.longPress = true;
     versePress = null;
     openHighlightPopup(verse);
   }
