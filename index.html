@@ -720,6 +720,46 @@ html[data-theme="dark"] mark.bible-hit{background:rgba(217,174,110,0.38);}
 .bible-search-more{width:100%;margin:10px 0 0;}
 .bible-search-more[hidden]{display:none !important;}
 .bible-search-attr{margin:0 0 10px;}
+.verse.verse-copy-selected{
+  border-radius:8px;
+  padding:2px 4px;
+  background:rgba(143,106,46,0.10);
+  box-shadow:inset 0 0 0 1.5px var(--gold);
+}
+.verse.verse-copy-selected.hl-yellow,
+.verse.verse-copy-selected.hl-green,
+.verse.verse-copy-selected.hl-blue,
+.verse.verse-copy-selected.hl-pink{
+  box-shadow:inset 0 0 0 1.5px var(--navy);
+}
+html[data-theme="dark"] .verse.verse-copy-selected{
+  background:rgba(217,174,110,0.14);
+  box-shadow:inset 0 0 0 1.5px var(--gold);
+}
+html[data-theme="dark"] .verse.verse-copy-selected.hl-yellow,
+html[data-theme="dark"] .verse.verse-copy-selected.hl-green,
+html[data-theme="dark"] .verse.verse-copy-selected.hl-blue,
+html[data-theme="dark"] .verse.verse-copy-selected.hl-pink{
+  box-shadow:inset 0 0 0 1.5px var(--gold-soft);
+}
+.modal.bible-copy-selecting{padding-bottom:108px;}
+.bible-copy-bar{
+  position:fixed;left:50%;transform:translateX(-50%);
+  bottom:max(12px, env(safe-area-inset-bottom, 0px));
+  z-index:76;width:min(520px, calc(100% - 24px));
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;
+  padding:12px 14px;border:1px solid var(--line);border-radius:16px;
+  background:var(--card);color:var(--ink);
+  box-shadow:0 10px 28px rgba(33,27,10,0.18), 0 1px 2px rgba(33,27,10,0.08);
+}
+.bible-copy-bar[hidden]{display:none !important;}
+.bible-copy-bar-label{
+  flex:1 1 160px;margin:0;min-width:0;
+  font-family:'Noto Serif KR',serif;font-size:14.5px;font-weight:700;color:var(--navy);
+  line-height:1.4;overflow-wrap:anywhere;
+}
+.bible-copy-bar-actions{display:flex;flex:none;gap:8px;align-items:center;}
+.bible-copy-bar-actions .btn{min-height:44px;padding:10px 16px;}
 .verse.verse-flash{border-radius:8px;animation:verseFlash 1.8s ease;}
 @keyframes verseFlash{
   0%,45%{background:rgba(217,174,110,0.5);}
@@ -758,7 +798,7 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
   opacity:.45;cursor:default;box-shadow:none;transform:none;
 }
 .hl-pop{
-  position:fixed;z-index:70;display:flex;align-items:center;gap:6px;padding:6px;
+  position:fixed;z-index:78;display:flex;align-items:center;gap:6px;padding:6px;
   background:var(--card);border:1px solid var(--line);border-radius:999px;
   box-shadow:0 8px 24px rgba(0,0,0,0.18);
 }
@@ -915,6 +955,10 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
   .icon-btn{width:34px;height:34px;font-size:15px;}
 
   .modal{padding:18px 16px 18px;border-radius:14px;max-height:92vh;}
+  .modal.bible-copy-selecting{padding-bottom:112px;}
+  .bible-copy-bar{padding:12px;gap:8px;}
+  .bible-copy-bar-actions{width:100%;}
+  .bible-copy-bar-actions .btn{flex:1 1 0;}
   .modal-head h3{font-size:15.5px;}
   /* 좁은 화면: 장 이동 버튼은 같은 상자 안에서 '이 장 읽음' 아래로 내려요. */
   .chapter-read-nav{flex:1 1 100%;margin-left:0;justify-content:flex-start;min-width:0;}
@@ -1788,6 +1832,7 @@ function renderTabbar(){
   bar.querySelectorAll("button[data-tab]").forEach(b=>b.addEventListener("click",()=>{
     if(ui.tab==="pepnote" && b.dataset.tab!=="pepnote" && typeof PepnotePanel!=="undefined") PepnotePanel.flush();
     ui.tab=b.dataset.tab;
+    if(ui.tab!=="bible") clearVerseCopySelection();
     renderAll();
   }));
   const active = bar.querySelector(".tab-btn.active");
@@ -1943,7 +1988,7 @@ function renderBible(){
   return `
   <div class="card">
     <div class="section-title">📖 성경 본문</div>
-    <p class="section-desc">책을 고른 뒤 장을 눌러 읽어요. 단어나 구절은 아래 본문 검색에서 찾아요. 구절을 탭하면 복사되고, 길게 누르면 형광펜을 칠할 수 있어요. 읽음 표시는 성경읽기표와 함께 저장되고, 장마다 개인 메모를 남겨 둘 수 있어요.</p>
+    <p class="section-desc">책을 고른 뒤 장을 눌러 읽어요. 단어나 구절은 아래 본문 검색에서 찾아요. 구절을 탭해 여러 구절을 골라 복사할 수 있고, 길게 누르면 형광펜을 칠할 수 있어요. 읽음 표시는 성경읽기표와 함께 저장되고, 장마다 개인 메모를 남겨 둘 수 있어요.</p>
     <div class="notice">${escapeHtml(BIBLE_ATTRIBUTION)}</div>
     <div class="book-select-box">
       <label for="bibleBookSelect">📚 어느 책을 읽으시겠어요?</label>
@@ -2417,6 +2462,7 @@ async function goNeighborChapter(bookName, chapterNum, delta){
 }
 function paintChapter(bookName, chapterNum, focusVerse){
   cancelVerseGesture();
+  clearVerseCopySelection();
   const verses = bibleVerses(bookName, chapterNum);
   const note = userBibleNote(bookName, chapterNum);
   const key = chapterKey(bookName, chapterNum);
@@ -2447,7 +2493,7 @@ function paintChapter(bookName, chapterNum, focusVerse){
     </div>
     <p style="font-size:11px;color:var(--ink-soft);margin:10px 0 8px;">재생하면 책 이름과 장을 먼저 안내하고, 이 책의 다음 장까지 이어서 읽어드려요. 문장과 절이 끝나면 잠깐 쉬었다가 다음을 읽어요.</p>
     <p class="bible-attr" style="margin:0 0 12px;">${escapeHtml(BIBLE_ATTRIBUTION)}</p>
-    <p class="verse-hint">구절을 탭하면 복사되고, 길게 누르면 형광펜 색을 고를 수 있어요.</p>
+    <p class="verse-hint">구절을 탭해 여러 구절을 골라 복사할 수 있고, 길게 누르면 형광펜을 칠할 수 있어요.</p>
     <div class="reader-verses" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}">${body}</div>
     <div class="chapter-read-end">
       <label class="ch-read-check"><input type="checkbox" data-viewread="1" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}" ${isRead?"checked":""}> 이 장 읽음</label>
@@ -2626,21 +2672,89 @@ function verseCopyText(book, chapter, verse, verseEl){
   const body = verseEl && verseEl.querySelector ? verseEl.querySelector(".verse-body") : null;
   return body && typeof body.textContent==="string" ? body.textContent : "";
 }
-async function copyVerseFromTap(verseEl){
+let verseCopySel = { book: "", chapter: 0, verses: [] };
+function selectedCopyVerses(){
+  if(typeof BibleCopy==="undefined") return [];
+  return BibleCopy.sortedVerses(verseCopySel.verses);
+}
+function ensureBibleCopyBar(){
+  let bar = document.getElementById("bibleCopyBar");
+  if(bar) return bar;
+  bar = document.createElement("div");
+  bar.id = "bibleCopyBar";
+  bar.className = "bible-copy-bar";
+  bar.hidden = true;
+  bar.setAttribute("role", "toolbar");
+  bar.setAttribute("aria-label", "선택한 구절 복사");
+  bar.innerHTML = `<p class="bible-copy-bar-label" id="bibleCopyBarLabel"></p>
+    <div class="bible-copy-bar-actions">
+      <button type="button" class="btn outline" id="bibleCopyClearBtn">선택 해제</button>
+      <button type="button" class="btn gold" id="bibleCopyBtn">복사</button>
+    </div>`;
+  bar.addEventListener("pointerdown", (ev)=> ev.stopPropagation());
+  document.body.appendChild(bar);
+  document.getElementById("bibleCopyClearBtn").addEventListener("click", ()=> clearVerseCopySelection());
+  document.getElementById("bibleCopyBtn").addEventListener("click", ()=> copySelectedVerses());
+  return bar;
+}
+function paintVerseCopyUi(){
+  const nums = selectedCopyVerses();
+  const modalOpen = document.getElementById("modalBackdrop") && document.getElementById("modalBackdrop").classList.contains("open");
+  document.querySelectorAll("#modalBody .reader-verses .verse").forEach(el=>{
+    const n = Number(el.dataset.verse);
+    const on = modalOpen && nums.indexOf(n) !== -1 && !el.classList.contains("placeholder");
+    el.classList.toggle("verse-copy-selected", on);
+  });
+  const modal = document.getElementById("modalBody");
+  if(modal) modal.classList.toggle("bible-copy-selecting", modalOpen && nums.length > 0);
+  const bar = ensureBibleCopyBar();
+  if(!modalOpen || !nums.length){
+    bar.hidden = true;
+    const labelEl = document.getElementById("bibleCopyBarLabel");
+    if(labelEl) labelEl.textContent = "";
+    return;
+  }
+  const label = typeof BibleCopy!=="undefined" ? BibleCopy.barLabel(verseCopySel.book, verseCopySel.chapter, nums) : "";
+  const labelEl = document.getElementById("bibleCopyBarLabel");
+  if(labelEl) labelEl.textContent = label;
+  bar.hidden = !label;
+}
+function clearVerseCopySelection(){
+  verseCopySel = { book: "", chapter: 0, verses: [] };
+  paintVerseCopyUi();
+}
+function toggleVerseCopySelection(verseEl){
   if(typeof BibleCopy==="undefined" || !verseEl || !verseEl.isConnected) return false;
   if(verseEl.classList.contains("placeholder")) return false;
   const ctx = verseMarkContext(verseEl);
   if(!ctx) return false;
-  const text = verseCopyText(ctx.book, ctx.chapter, ctx.verse, verseEl);
-  const payload = BibleCopy.formatPayload(ctx.book, ctx.chapter, ctx.verse, text);
+  if(verseCopySel.book !== ctx.book || Number(verseCopySel.chapter) !== Number(ctx.chapter)){
+    verseCopySel = { book: ctx.book, chapter: ctx.chapter, verses: [] };
+  }
+  const idx = verseCopySel.verses.indexOf(ctx.verse);
+  if(idx >= 0) verseCopySel.verses.splice(idx, 1);
+  else verseCopySel.verses.push(ctx.verse);
+  paintVerseCopyUi();
+  return true;
+}
+async function copySelectedVerses(){
+  if(typeof BibleCopy==="undefined") return false;
+  const nums = selectedCopyVerses();
+  if(!nums.length || !verseCopySel.book || !verseCopySel.chapter) return false;
+  const items = nums.map(verse=>{
+    const el = document.querySelector(`#modalBody .verse[data-verse="${verse}"]`);
+    return { verse, text: verseCopyText(verseCopySel.book, verseCopySel.chapter, verse, el) };
+  });
+  const payload = BibleCopy.formatSelectionPayload(verseCopySel.book, verseCopySel.chapter, items);
   if(!payload) return false;
   const ok = await BibleCopy.writeClipboard(document, payload);
   if(!ok){
     showToast(BibleCopy.failToastText());
     return false;
   }
-  BibleCopy.flashVerse(verseEl);
-  showToast(BibleCopy.toastText(ctx.book, ctx.chapter, ctx.verse));
+  const toast = BibleCopy.toastSelectionText(verseCopySel.book, verseCopySel.chapter, nums);
+  clearVerseCopySelection();
+  showToast(toast);
   return true;
 }
 function shouldCopyVerseTap(press, e){
@@ -2693,7 +2807,7 @@ function onVersePointerEnd(e){
   versePress = null;
   if(moved) return;
   if(!shouldCopyVerseTap(press, e)) return;
-  copyVerseFromTap(press.verse);
+  toggleVerseCopySelection(press.verse);
 }
 function onVersePointerCancel(e){
   if(!versePress || e.pointerId!==versePress.id) return;
@@ -2740,6 +2854,7 @@ async function openChapterViewModal(bookName, chapterNum, focusVerse){
   const seq = ++chapterViewSeq;
   stopTTS();
   cancelVerseGesture();
+  clearVerseCopySelection();
   const modalBody = document.getElementById("modalBody");
   modalBody.innerHTML = `
     <div class="modal-head"><h3>📖 ${escapeHtml(bookName)} ${chapterNum}장</h3><button class="close-x" id="modalClose" type="button">✕</button></div>
@@ -2954,6 +3069,7 @@ function bindBible(){
     sel.value = ui.bibleBook;
     sel.addEventListener("change",()=>{
       ui.bibleBook = sel.value;
+      clearVerseCopySelection();
       renderBibleChapters();
       loadBibleBook(ui.bibleBook).catch(()=>{});
     });
@@ -4755,12 +4871,16 @@ function openModal(){
 function closeModal(){
   finishForm();
   cancelVerseGesture();
+  clearVerseCopySelection();
   document.getElementById("modalBackdrop").classList.remove("open");
 }
 function requestCloseModal(){
   if(typeof stopTTS==="function" && ttsState && ttsState.playing) stopTTS();
   cancelVerseGesture();
-  leaveFormModal(()=> document.getElementById("modalBackdrop").classList.remove("open"));
+  leaveFormModal(()=>{
+    clearVerseCopySelection();
+    document.getElementById("modalBackdrop").classList.remove("open");
+  });
 }
 function shakeModal(){
   const m = document.getElementById("modalBody");

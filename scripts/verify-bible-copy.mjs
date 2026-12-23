@@ -1,7 +1,7 @@
 /**
- * Tap a Bible verse to copy "<book> <chapter>:<verse> <text>".
+ * Tap Bible verses to select them, then copy one or more verses.
  * Long-press still opens the highlight palette, and selection or drag
- * must not copy. Verse strings are only read from bible/*.json.
+ * must not toggle copy selection. Verse strings are only read from bible/*.json.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -22,6 +22,9 @@ assert.equal(checked.status, 0, checked.stderr);
 
 const genesis = JSON.parse(readFileSync(path.join(root, "bible", "gn.json"), "utf8"));
 const verse11 = genesis.chapters[0][0];
+const verse12 = genesis.chapters[0][1];
+const verse13 = genesis.chapters[0][2];
+const verse15 = genesis.chapters[0][4];
 assert.equal(verse11, "태초에 하나님이 천지를 창조하시니라");
 assert.equal(
   BibleCopy.formatPayload("창세기", 1, 1, verse11),
@@ -31,6 +34,38 @@ assert.equal(BibleCopy.formatPayload("창세기", 1, 1, verse11).includes(verse1
 assert.equal(BibleCopy.toastText("창세기", 1, 1), "창세기 1:1 구절을 복사했어요");
 assert.equal(BibleCopy.formatPayload("", 1, 1, verse11), "");
 assert.equal(BibleCopy.formatPayload("창세기", 0, 1, verse11), "");
+assert.equal(BibleCopy.formatVerseRanges([3, 1, 2]), "1-3");
+assert.equal(BibleCopy.formatVerseRanges([5, 1, 3]), "1, 3, 5");
+assert.equal(BibleCopy.formatVerseRanges([8, 1, 5, 3, 4]), "1, 3-5, 8");
+assert.equal(BibleCopy.formatRef("창세기", 1, [1]), "창세기 1:1");
+assert.equal(BibleCopy.formatRef("창세기", 1, [1, 2, 3]), "창세기 1:1-3");
+assert.equal(BibleCopy.formatRef("창세기", 1, [5, 1, 3]), "창세기 1:1, 3, 5");
+assert.equal(BibleCopy.barLabel("창세기", 1, [1]), "창세기 1:1 (1구절)");
+assert.equal(BibleCopy.barLabel("창세기", 1, [1, 2, 3]), "창세기 1:1-3 (3구절)");
+assert.equal(BibleCopy.barLabel("창세기", 1, [5, 1, 3]), "창세기 1:1, 3, 5 (3구절)");
+assert.equal(
+  BibleCopy.formatSelectionPayload("창세기", 1, [{ verse: 1, text: verse11 }]),
+  "창세기 1:1 태초에 하나님이 천지를 창조하시니라"
+);
+assert.equal(
+  BibleCopy.formatSelectionPayload("창세기", 1, [
+    { verse: 3, text: verse13 },
+    { verse: 1, text: verse11 },
+    { verse: 2, text: verse12 }
+  ]),
+  ["창세기 1:1-3", "1 " + verse11, "2 " + verse12, "3 " + verse13].join("\n")
+);
+assert.equal(
+  BibleCopy.formatSelectionPayload("창세기", 1, [
+    { verse: 5, text: verse15 },
+    { verse: 1, text: verse11 },
+    { verse: 3, text: verse13 }
+  ]),
+  ["창세기 1:1, 3, 5", "1 " + verse11, "3 " + verse13, "5 " + verse15].join("\n")
+);
+assert.equal(BibleCopy.toastSelectionText("창세기", 1, [1]), "창세기 1:1 구절을 복사했어요");
+assert.equal(BibleCopy.toastSelectionText("창세기", 1, [3, 1, 2]), "창세기 1:1-3 (3구절)을 복사했어요");
+assert.equal(BibleCopy.toastSelectionText("창세기", 1, [5, 1, 3]), "창세기 1:1, 3, 5 (3구절)을 복사했어요");
 assert.equal(BibleCopy.MOVE_CANCEL_PX, 10);
 assert.equal(BibleCopy.movedBeyond(10, 0, 10), false);
 assert.equal(BibleCopy.movedBeyond(11, 0, 10), true);
@@ -53,16 +88,17 @@ assert.doesNotMatch(source, /대한성서공회/);
 const html = readFileSync(path.join(root, "index.html"), "utf8");
 const sw = readFileSync(path.join(root, "sw.js"), "utf8");
 assert.match(html, /<script src="bible-copy\.js"><\/script>/);
-assert.match(html, /BibleCopy\.formatPayload/);
+assert.match(html, /BibleCopy\.formatSelectionPayload/);
 assert.match(html, /BibleCopy\.writeClipboard/);
 assert.match(html, /BibleCopy\.hasNonEmptySelection/);
-assert.match(html, /구절을 탭하면 복사되고, 길게 누르면 형광펜을 칠할 수 있어요/);
-assert.match(html, /구절을 탭하면 복사되고, 길게 누르면 형광펜 색을 고를 수 있어요/);
+assert.match(html, /구절을 탭해 여러 구절을 골라 복사할 수 있고, 길게 누르면 형광펜을 칠할 수 있어요/);
 assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다\./);
 assert.match(html, /openHighlightPopup/);
 assert.match(html, /BibleMarks\.LONG_PRESS_MS/);
-assert.match(sw, /deungbul-cache-v21/);
-assert.doesNotMatch(sw, /deungbul-cache-v20/);
+assert.match(html, /id="bibleCopyBar"|bibleCopyBar/);
+assert.match(html, /선택 해제/);
+assert.match(sw, /deungbul-cache-v22/);
+assert.doesNotMatch(sw, /deungbul-cache-v21/);
 assert.match(sw, /\.\/bible-copy\.js/);
 
 const copied = [];
@@ -315,8 +351,8 @@ try {
   })()`);
   assert.equal(opened.ok, true);
   assert.equal(opened.verse, verse11);
-  assert.match(opened.hint, /구절을 탭하면 복사되고/);
-  assert.match(opened.desc, /구절을 탭하면 복사되고/);
+  assert.match(opened.hint, /여러 구절을 골라 복사/);
+  assert.match(opened.desc, /여러 구절을 골라 복사/);
   await waitFor(async () => {
     const ready = await evaluate(`(() => {
       const el = document.querySelector('#modalBody .verse[data-verse="1"]');
@@ -354,35 +390,146 @@ try {
     await pointer("mousePressed", pt.x, pt.y);
     await delay(40);
     await pointer("mouseReleased", pt.x, pt.y);
+    await delay(40);
+  }
+  async function clickSelector(selector) {
+    const pt = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const bar = el.closest("#bibleCopyBar");
+      if (bar && bar.hidden) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) return null;
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+    assert.ok(pt, selector + " should be clickable");
+    await pointer("mouseMoved", pt.x, pt.y);
+    await pointer("mousePressed", pt.x, pt.y);
+    await delay(40);
+    await pointer("mouseReleased", pt.x, pt.y);
   }
   async function snapshot() {
     return evaluate(`(() => {
       const toast = document.getElementById("toast");
       const pop = document.getElementById("hlPop");
-      const flash = document.querySelector("#modalBody .verse.verse-flash");
+      const bar = document.getElementById("bibleCopyBar");
+      const label = document.getElementById("bibleCopyBarLabel");
+      const selected = [...document.querySelectorAll("#modalBody .verse.verse-copy-selected")]
+        .map((el) => el.getAttribute("data-verse"));
       return {
         copied: window.__bibleCopied.slice(),
         toast: toast ? toast.textContent : "",
         toastShow: !!(toast && toast.classList.contains("show")),
         popup: !!(pop && !pop.hidden),
-        flash: flash ? flash.getAttribute("data-verse") : "",
-        selected: (window.getSelection() && window.getSelection().toString()) || ""
+        barHidden: !bar || bar.hidden,
+        barLabel: label ? label.textContent : "",
+        selected,
+        chapter: document.querySelector("#modalBody .reader-verses")
+          ? document.querySelector("#modalBody .reader-verses").getAttribute("data-ch")
+          : "",
+        textSelected: (window.getSelection() && window.getSelection().toString()) || ""
       };
     })()`);
+  }
+  async function clearCopySpy() {
+    await evaluate(`(() => { window.__bibleCopied = []; return true; })()`);
   }
 
   await tapVerse(1);
   const afterTap = await waitFor(async () => {
     const snap = await snapshot();
-    return snap.copied.length && snap.toast ? snap : null;
+    return !snap.barHidden && snap.selected.includes("1") ? snap : null;
   }, 4000);
-  assert.deepEqual(afterTap.copied, ["창세기 1:1 " + verse11]);
-  assert.equal(afterTap.toast, "창세기 1:1 구절을 복사했어요");
-  assert.equal(afterTap.toastShow, true);
-  assert.equal(afterTap.flash, "1");
+  assert.deepEqual(afterTap.selected, ["1"]);
+  assert.equal(afterTap.barHidden, false);
+  assert.equal(afterTap.barLabel, "창세기 1:1 (1구절)");
+  assert.deepEqual(afterTap.copied, []);
   assert.equal(afterTap.popup, false);
 
-  const verse2 = genesis.chapters[0][1];
+  await clickSelector("#bibleCopyBtn");
+  const afterCopyOne = await waitFor(async () => {
+    const snap = await snapshot();
+    return snap.copied.length && snap.toast === "창세기 1:1 구절을 복사했어요" ? snap : null;
+  }, 4000);
+  assert.deepEqual(afterCopyOne.copied, ["창세기 1:1 " + verse11]);
+  assert.equal(afterCopyOne.toast, "창세기 1:1 구절을 복사했어요");
+  assert.equal(afterCopyOne.toastShow, true);
+  assert.deepEqual(afterCopyOne.selected, []);
+  assert.equal(afterCopyOne.barHidden, true);
+
+  await clearCopySpy();
+  await tapVerse(1);
+  await tapVerse(2);
+  await tapVerse(3);
+  const afterContig = await snapshot();
+  assert.deepEqual(afterContig.selected, ["1", "2", "3"]);
+  assert.equal(afterContig.barLabel, "창세기 1:1-3 (3구절)");
+  await clickSelector("#bibleCopyBtn");
+  const contigPayload = ["창세기 1:1-3", "1 " + verse11, "2 " + verse12, "3 " + verse13].join("\n");
+  const afterCopyContig = await waitFor(async () => {
+    const snap = await snapshot();
+    return snap.copied.length && snap.toast === "창세기 1:1-3 (3구절)을 복사했어요" ? snap : null;
+  }, 4000);
+  assert.deepEqual(afterCopyContig.copied, [contigPayload]);
+  assert.equal(afterCopyContig.toast, "창세기 1:1-3 (3구절)을 복사했어요");
+  assert.deepEqual(afterCopyContig.selected, []);
+  assert.equal(afterCopyContig.barHidden, true);
+
+  await clearCopySpy();
+  await tapVerse(5);
+  await tapVerse(1);
+  await tapVerse(3);
+  const afterSkip = await snapshot();
+  assert.deepEqual(afterSkip.selected.sort((a, b) => Number(a) - Number(b)), ["1", "3", "5"]);
+  assert.equal(afterSkip.barLabel, "창세기 1:1, 3, 5 (3구절)");
+  await clickSelector("#bibleCopyBtn");
+  const skipPayload = ["창세기 1:1, 3, 5", "1 " + verse11, "3 " + verse13, "5 " + verse15].join("\n");
+  const afterCopySkip = await waitFor(async () => {
+    const snap = await snapshot();
+    return snap.copied.length && snap.toast === "창세기 1:1, 3, 5 (3구절)을 복사했어요" ? snap : null;
+  }, 4000);
+  assert.deepEqual(afterCopySkip.copied, [skipPayload]);
+  assert.equal(afterCopySkip.toast, "창세기 1:1, 3, 5 (3구절)을 복사했어요");
+  assert.deepEqual(afterCopySkip.selected, []);
+  assert.equal(afterCopySkip.barHidden, true);
+
+  await tapVerse(1);
+  await tapVerse(2);
+  const beforeDeselect = await snapshot();
+  assert.deepEqual(beforeDeselect.selected, ["1", "2"]);
+  await tapVerse(1);
+  const afterDeselect = await snapshot();
+  assert.deepEqual(afterDeselect.selected, ["2"]);
+  assert.equal(afterDeselect.barLabel, "창세기 1:2 (1구절)");
+  await clickSelector("#bibleCopyClearBtn");
+  const afterClear = await snapshot();
+  assert.deepEqual(afterClear.selected, []);
+  assert.equal(afterClear.barHidden, true);
+
+  await tapVerse(1);
+  await tapVerse(3);
+  const beforeChapter = await snapshot();
+  assert.equal(beforeChapter.barHidden, false);
+  await clickSelector("#nextCh");
+  const afterChapter = await waitFor(async () => {
+    const snap = await snapshot();
+    return snap.chapter === "2" ? snap : null;
+  }, 6000);
+  assert.deepEqual(afterChapter.selected, []);
+  assert.equal(afterChapter.barHidden, true);
+
+  const reopened = await evaluate(`(async () => openChapterViewModal("창세기", 1))()`);
+  assert.equal(reopened, true);
+  await waitFor(async () => {
+    const ready = await evaluate(`(() => {
+      const el = document.querySelector('#modalBody .verse[data-verse="1"]');
+      const root = document.querySelector("#modalBody .reader-verses");
+      return !!(el && root && root.getAttribute("data-ch") === "1");
+    })()`);
+    return ready;
+  }, 4000);
+
+  await tapVerse(1);
   const pt2 = await versePoint(2);
   await pointer("mouseMoved", pt2.x, pt2.y);
   await pointer("mousePressed", pt2.x, pt2.y);
@@ -393,8 +540,8 @@ try {
   await delay(80);
   const afterLong = await snapshot();
   assert.equal(afterLong.popup, true);
-  assert.deepEqual(afterLong.copied, ["창세기 1:1 " + verse11], "long-press must not copy");
-  assert.equal(afterLong.copied.includes("창세기 1:2 " + verse2), false);
+  assert.deepEqual(afterLong.selected, ["1"], "long-press must not toggle copy selection");
+  assert.equal(afterLong.selected.includes("2"), false);
 
   const dismissPoint = await versePoint(3);
   const popupStillOpen = await evaluate(`(() => {
@@ -409,7 +556,7 @@ try {
   await delay(80);
   const afterDismiss = await snapshot();
   assert.equal(afterDismiss.popup, false, "tap should dismiss the highlight palette");
-  assert.deepEqual(afterDismiss.copied, ["창세기 1:1 " + verse11], "dismiss tap must not copy");
+  assert.deepEqual(afterDismiss.selected, ["1"], "dismiss tap must not toggle selection");
 
   await evaluate(`(() => {
     const body = document.querySelector('#modalBody .verse[data-verse="1"] .verse-body');
@@ -421,11 +568,11 @@ try {
     return sel.toString();
   })()`);
   const selectedBefore = await snapshot();
-  assert.ok(selectedBefore.selected.trim(), "verse text should be selected");
+  assert.ok(selectedBefore.textSelected.trim(), "verse text should be selected");
   await tapVerse(1);
   await delay(80);
   const afterSelect = await snapshot();
-  assert.deepEqual(afterSelect.copied, ["창세기 1:1 " + verse11], "selection must not copy");
+  assert.deepEqual(afterSelect.selected, ["1"], "text selection must not toggle copy selection");
 
   await evaluate(`(() => { const sel = window.getSelection(); if (sel) sel.removeAllRanges(); return true; })()`);
   const ptDrag = await versePoint(4);
@@ -436,16 +583,8 @@ try {
   await pointer("mouseReleased", ptDrag.x + 24, ptDrag.y + 2);
   await delay(80);
   const afterDrag = await snapshot();
-  assert.deepEqual(afterDrag.copied, ["창세기 1:1 " + verse11], "pointer drag must not copy");
-
-  await evaluate(`(() => { const sel = window.getSelection(); if (sel) sel.removeAllRanges(); return true; })()`);
-  await tapVerse(2);
-  const afterSecond = await waitFor(async () => {
-    const snap = await snapshot();
-    return snap.copied.length === 2 && snap.toast === "창세기 1:2 구절을 복사했어요" ? snap : null;
-  }, 4000);
-  assert.equal(afterSecond.copied[1], "창세기 1:2 " + verse2);
-  assert.equal(afterSecond.toast, "창세기 1:2 구절을 복사했어요");
+  assert.deepEqual(afterDrag.selected, ["1"], "pointer drag must not toggle selection");
+  assert.equal(afterDrag.selected.includes("4"), false);
 
   console.log("verify-bible-copy: ok");
 } finally {

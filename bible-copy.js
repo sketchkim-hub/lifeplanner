@@ -1,6 +1,6 @@
-/* 성경 구절 탭 복사.
+/* 성경 구절 선택·복사.
    성경 본문 파일은 읽기만 하고, 절 문구는 파일에 있는 그대로 복사합니다.
-   짧게 누르면 복사하고, 길게 누르기(형광펜)·본문 선택·스크롤과는 겹치지 않게 가립니다.
+   짧게 누르면 구절을 고르고, 길게 누르기(형광펜)·본문 선택·스크롤과는 겹치지 않게 가립니다.
    브라우저 스크립트와 Node 테스트가 같은 함수를 씁니다. */
 (function (root, factory) {
   const api = factory();
@@ -11,6 +11,7 @@
 
   const MOVE_CANCEL_PX = 10;
   const FLASH_CLASS = "verse-flash";
+  const SELECT_CLASS = "verse-copy-selected";
   const INTERACTIVE_SELECTOR = [
     "a",
     "button",
@@ -40,6 +41,59 @@
     return typeof text === "string" ? text : "";
   }
 
+  function sortedVerses(list) {
+    const seen = {};
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach((n) => {
+      const vs = finitePositive(n);
+      if (!vs || seen[vs]) return;
+      seen[vs] = true;
+      out.push(vs);
+    });
+    out.sort((a, b) => a - b);
+    return out;
+  }
+
+  function formatVerseRanges(list) {
+    const nums = sortedVerses(list);
+    if (!nums.length) return "";
+    const parts = [];
+    let start = nums[0];
+    let prev = nums[0];
+    for (let i = 1; i <= nums.length; i++) {
+      const n = nums[i];
+      if (n === prev + 1) {
+        prev = n;
+        continue;
+      }
+      if (start === prev) parts.push(String(start));
+      else parts.push(start + "-" + prev);
+      start = prev = n;
+    }
+    return parts.join(", ");
+  }
+
+  function formatRef(book, chapter, verses) {
+    const name = cleanName(book);
+    const ch = finitePositive(chapter);
+    const ranges = formatVerseRanges(verses);
+    if (!name || !ch || !ranges) return "";
+    return name + " " + ch + ":" + ranges;
+  }
+
+  function countLabel(verses) {
+    const n = sortedVerses(verses).length;
+    if (!n) return "";
+    return n + "구절";
+  }
+
+  function barLabel(book, chapter, verses) {
+    const ref = formatRef(book, chapter, verses);
+    const count = countLabel(verses);
+    if (!ref || !count) return "";
+    return ref + " (" + count + ")";
+  }
+
   function formatPayload(book, chapter, verse, text) {
     const name = cleanName(book);
     const ch = finitePositive(chapter);
@@ -49,12 +103,46 @@
     return name + " " + ch + ":" + vs + " " + body;
   }
 
+  function normalizeItems(items) {
+    const seen = {};
+    const rows = [];
+    (Array.isArray(items) ? items : []).forEach((item) => {
+      if (!item || typeof item !== "object") return;
+      const vs = finitePositive(item.verse);
+      const text = cleanText(item.text);
+      if (!vs || !text || seen[vs]) return;
+      seen[vs] = true;
+      rows.push({ verse: vs, text: text });
+    });
+    rows.sort((a, b) => a.verse - b.verse);
+    return rows;
+  }
+
+  function formatSelectionPayload(book, chapter, items) {
+    const name = cleanName(book);
+    const ch = finitePositive(chapter);
+    const rows = normalizeItems(items);
+    if (!name || !ch || !rows.length) return "";
+    if (rows.length === 1) return formatPayload(name, ch, rows[0].verse, rows[0].text);
+    const header = formatRef(name, ch, rows.map((row) => row.verse));
+    if (!header) return "";
+    return header + "\n" + rows.map((row) => row.verse + " " + row.text).join("\n");
+  }
+
   function toastText(book, chapter, verse) {
     const name = cleanName(book);
     const ch = finitePositive(chapter);
     const vs = finitePositive(verse);
     if (!name || !ch || !vs) return "구절을 복사했어요";
     return name + " " + ch + ":" + vs + " 구절을 복사했어요";
+  }
+
+  function toastSelectionText(book, chapter, verses) {
+    const nums = sortedVerses(verses);
+    if (nums.length === 1) return toastText(book, chapter, nums[0]);
+    const label = barLabel(book, chapter, nums);
+    if (!label) return "구절을 복사했어요";
+    return label + "을 복사했어요";
   }
 
   function failToastText() {
@@ -183,9 +271,16 @@
   return {
     MOVE_CANCEL_PX,
     FLASH_CLASS,
+    SELECT_CLASS,
     INTERACTIVE_SELECTOR,
+    sortedVerses,
+    formatVerseRanges,
+    formatRef,
+    barLabel,
     formatPayload,
+    formatSelectionPayload,
     toastText,
+    toastSelectionText,
     failToastText,
     verseBodyText,
     isInteractiveTarget,
