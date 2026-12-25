@@ -879,9 +879,14 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
 .rec-dot{width:9px;height:9px;border-radius:50%;background:#fff;display:inline-block;margin-right:6px;animation:pulse-dot 1s infinite;}
 @keyframes pulse-dot{0%,100%{opacity:1;}50%{opacity:.3;}}
 .transcript-box{
-  border:1px solid var(--line);border-radius:10px;background:var(--input);min-height:70px;
-  padding:12px 14px;font-size:13.5px;line-height:1.7;margin:10px 0;color:var(--ink);
+  display:block;width:100%;box-sizing:border-box;resize:vertical;
+  border:1px solid var(--line);border-radius:10px;background:var(--input);min-height:88px;
+  padding:12px 14px;font-size:16px;line-height:1.7;margin:10px 0;color:var(--ink);
+  font-family:inherit;
 }
+.transcript-box:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
+.transcript-box[readonly]{background:var(--paper-deep);color:var(--ink);}
+.transcript-hint{font-size:12px;color:var(--ink-soft);margin:-4px 0 8px;line-height:1.5;}
 .mode-toggle{display:flex;gap:6px;margin:12px 0;}
 
 /* ---------- Auth screen ---------- */
@@ -961,7 +966,8 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
 
   /* iOS 자동 확대 방지: 입력 요소 글자 크기 16px 이상 유지 */
   .field input, .field textarea, .field select,
-  .mini-add-row input, input[type="date"], input[type="time"], input[type="email"], input[type="password"]{
+  .mini-add-row input, input[type="date"], input[type="time"], input[type="email"], input[type="password"],
+  .transcript-box{
     font-size:16px;
   }
   .field label{font-size:12px;}
@@ -3697,7 +3703,8 @@ function captureTestDraft(){
     const el = document.getElementById("testInput");
     if(el) draft.text = el.value;
   } else {
-    draft.transcript = ui.transcriptFinal || draft.transcript || "";
+    draft.transcript = readTranscriptInput();
+    ui.transcriptFinal = draft.transcript;
   }
   ReciteTest.writeDraft(ui.testSession, idx, draft);
 }
@@ -3725,7 +3732,9 @@ function currentTestAnswer(){
   captureTestDraft();
   const view = ReciteTest.restoreView(ui.testSession, ui.testIdx);
   if(ui.testMode==="audio"){
-    return {mode:"audio", text:view.text||"", transcript: ui.transcriptFinal || view.transcript || ""};
+    const transcript = readTranscriptInput() || view.transcript || "";
+    ui.transcriptFinal = transcript;
+    return {mode:"audio", text:view.text||"", transcript};
   }
   const el = document.getElementById("testInput");
   return {mode:"text", text: el ? el.value : (view.text||""), transcript: view.transcript||""};
@@ -3907,11 +3916,10 @@ function renderTestArea(){
             </button>
             ${ui.transcriptFinal && !ui.recording?`<button class="btn outline small" id="rerecordBtn">다시 녹음</button>`:""}
           </div>
-          <div class="transcript-box" id="transcriptBox">${
-            ui.transcriptFinal||ui.transcriptInterim
-              ? escapeHtml(ui.transcriptFinal)+'<span style="color:var(--ink-soft)">'+escapeHtml(ui.transcriptInterim)+'</span>'
-              : '<span style="color:var(--ink-soft)">여기에 인식된 음성이 표시돼요…</span>'
-          }</div>
+          <textarea class="transcript-box" id="transcriptInput" rows="4"
+            placeholder="여기에 인식된 음성이 표시돼요. 끝난 뒤 눌러서 고칠 수 있어요."
+            ${ui.recording?"readonly":""}>${escapeHtml(ui.recording ? ((ui.transcriptFinal||"")+(ui.transcriptInterim||"")) : (ui.transcriptFinal||""))}</textarea>
+          <p class="transcript-hint">${ui.recording?"녹음 중에는 인식 결과가 이어서 표시돼요. 고치려면 녹음을 멈춰 주세요.":"인식이 틀리면 위 칸을 눌러 바로 고친 뒤 저장해 주세요."}</p>
         </div>
       `}
       <div class="test-nav-row">
@@ -3926,13 +3934,22 @@ function renderTestArea(){
 
   document.getElementById("testFlipCard").addEventListener("click",()=>{ captureTestDraft(); ui.testFlipped=!ui.testFlipped; renderTestArea(); });
   document.getElementById("modeTextBtn").addEventListener("click",()=>{
-    captureTestDraft(); isolateVerseVoice(); ui.testMode="text"; applyTestView(ui.testIdx); ui.testMode="text"; renderTestArea();
+    captureTestDraft(); isolateVerseVoice();
+    const viewNow = ReciteTest.restoreView(ui.testSession, ui.testIdx);
+    if(!(viewNow.text||"").trim() && (viewNow.transcript||"").trim()){
+      ReciteTest.writeDraft(ui.testSession, ui.testIdx, {mode:"text", text:viewNow.transcript, transcript:viewNow.transcript});
+    }
+    applyTestView(ui.testIdx); ui.testMode="text"; renderTestArea();
   });
   document.getElementById("modeAudioBtn").addEventListener("click",()=>{
     captureTestDraft(); isolateVerseVoice();
     const viewNow = ReciteTest.restoreView(ui.testSession, ui.testIdx);
+    const transcript = (viewNow.transcript||"").trim() ? viewNow.transcript : (viewNow.text||"");
+    if(!(viewNow.transcript||"").trim() && (viewNow.text||"").trim()){
+      ReciteTest.writeDraft(ui.testSession, ui.testIdx, {mode:"audio", text:viewNow.text, transcript:viewNow.text});
+    }
     ui.testMode="audio";
-    ui.transcriptFinal = viewNow.transcript || "";
+    ui.transcriptFinal = transcript || "";
     ui.transcriptInterim = "";
     renderTestArea();
   });
@@ -3954,6 +3971,15 @@ function renderTestArea(){
   });
 
   if(ui.testMode==="audio"){
+    const transcriptInput = document.getElementById("transcriptInput");
+    if(transcriptInput){
+      transcriptInput.addEventListener("input",()=>{
+        if(ui.recording) return;
+        ui.transcriptFinal = transcriptInput.value;
+        ui.transcriptInterim = "";
+        captureTestDraft();
+      });
+    }
     document.getElementById("recBtn").addEventListener("click",()=>{
       if(ui.recording){ stopVoiceTest(); captureTestDraft(); renderTestArea(); }
       else startVoiceTest();
@@ -3982,6 +4008,7 @@ function startVoiceTest(opts){
   if(!SR){ showToast("이 브라우저는 음성 인식을 지원하지 않아요. Chrome에서 열어주세요."); return; }
   const fresh = !!(opts && opts.fresh);
   captureTestDraft();
+  if(!fresh) ui.transcriptFinal = readTranscriptInput() || ui.transcriptFinal || "";
   const keep = fresh ? "" : (ui.transcriptFinal || "");
   isolateVerseVoice();
   const gen = ++voiceGen;
@@ -4012,8 +4039,7 @@ function startVoiceTest(opts){
         }
       }
       ui.transcriptInterim = interim;
-      const box = document.getElementById("transcriptBox");
-      if(box) box.innerHTML = escapeHtml(ui.transcriptFinal)+'<span style="color:var(--ink-soft)">'+escapeHtml(ui.transcriptInterim)+'</span>';
+      paintTranscriptInput();
     };
     recognition.onerror = (e)=>{
       if(gen!==voiceGen) return;
@@ -4026,8 +4052,9 @@ function startVoiceTest(opts){
       if(gen!==voiceGen) return;
       if(ui.recording){
         ui.recording = false;
-        const btn = document.getElementById("recBtn");
-        if(btn){ btn.className = "btn sage small"; btn.innerHTML = "🎙️ 녹음 시작"; }
+        ui.transcriptInterim = "";
+        captureTestDraft();
+        renderTestArea();
         if(ui.transcriptFinal) showToast("녹음이 잠시 멈췄어요. 이어서 하시려면 다시 눌러주세요.");
       }
     };
@@ -4037,8 +4064,20 @@ function startVoiceTest(opts){
     ui.recording = false; renderTestArea();
   }
 }
+function readTranscriptInput(){
+  const el = document.getElementById("transcriptInput");
+  if(el && !ui.recording) return el.value;
+  return ui.transcriptFinal || "";
+}
+function paintTranscriptInput(){
+  const el = document.getElementById("transcriptInput");
+  if(!el) return;
+  el.value = (ui.transcriptFinal||"") + (ui.recording ? (ui.transcriptInterim||"") : "");
+  el.readOnly = !!ui.recording;
+}
 function stopVoiceTest(){
   ui.recording = false;
+  ui.transcriptInterim = "";
   if(recognition){ try{ recognition.onend=null; recognition.stop(); }catch(e){} }
 }
 function isolateVerseVoice(){
