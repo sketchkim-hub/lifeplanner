@@ -73,7 +73,7 @@ assert.match(html, /SPIRITUAL_QUOTES/);
 assert.match(html, /data-qtheme/);
 assert.match(html, /id="qa_theme"/);
 assert.match(html, /주제별 기본 명언 100개/);
-assert.match(sw, /deungbul-cache-v22/);
+assert.match(sw, /deungbul-cache-v23/);
 assert.match(sw, /\.\/quotes-data\.js/);
 assert.doesNotMatch(sw, /deungbul-cache-v16/);
 assert.doesNotMatch(sw, /deungbul-cache-v17/);
