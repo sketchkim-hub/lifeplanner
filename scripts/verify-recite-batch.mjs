@@ -28,10 +28,15 @@ assert.match(html, /function isolateVerseVoice/);
 assert.match(html, /function saveCurrentTestVerse/);
 assert.match(html, /function gradeSavedVerses/);
 assert.match(html, /function goToTestVerse/);
+assert.match(html, /id="transcriptInput"/);
+assert.match(html, /function readTranscriptInput/);
+assert.match(html, /인식이 틀리면 위 칸을 눌러 바로 고친 뒤 저장해 주세요/);
 assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다\./);
 assert.doesNotMatch(html, /id="gradeBtn"/);
 assert.doesNotMatch(html, /id="gradeAudioBtn"/);
-assert.match(sw, /deungbul-cache-v23/);
+assert.doesNotMatch(html, /id="transcriptBox"/);
+assert.match(sw, /deungbul-cache-v24/);
+assert.doesNotMatch(sw, /deungbul-cache-v23/);
 assert.doesNotMatch(sw, /deungbul-cache-v22/);
 assert.match(sw, /\.\/recite-test\.js/);
 assert.equal((sw.match(/recite-test\.js/g) || []).length, 1);
@@ -319,6 +324,8 @@ try {
     document.getElementById("modeAudioBtn").click();
     ui.transcriptFinal = "이전구절음성조각";
     ui.transcriptInterim = "중간";
+    const live = document.getElementById("transcriptInput");
+    if (live) live.value = "이전구절음성조각";
     captureTestDraft();
     const before = ui.transcriptFinal;
     document.querySelector('[data-testjump="0"]').click();
@@ -327,7 +334,7 @@ try {
       mode: ui.testMode,
       text: document.getElementById("testInput") ? document.getElementById("testInput").value : "",
       transcript: ui.transcriptFinal,
-      box: document.getElementById("transcriptBox") ? document.getElementById("transcriptBox").textContent : ""
+      box: document.getElementById("transcriptInput") ? document.getElementById("transcriptInput").value : ""
     };
     document.querySelector('[data-testjump="1"]').click();
     document.getElementById("modeAudioBtn").click();
@@ -339,7 +346,8 @@ try {
         mode: ui.testMode,
         transcript: ui.transcriptFinal,
         interim: ui.transcriptInterim,
-        box: document.getElementById("transcriptBox") ? document.getElementById("transcriptBox").textContent : ""
+        box: document.getElementById("transcriptInput") ? document.getElementById("transcriptInput").value : "",
+        editable: document.getElementById("transcriptInput") ? !document.getElementById("transcriptInput").readOnly : false
       }
     };
   })()`);
@@ -350,8 +358,10 @@ try {
   assert.equal(voiceSplit.firstView.transcript, "");
   assert.equal(voiceSplit.second.idx, 1);
   assert.equal(voiceSplit.second.mode, "audio");
-  assert.equal(voiceSplit.second.transcript, "");
+  assert.equal(voiceSplit.second.transcript, await evaluate(`ui.testQueue[1].text`));
   assert.equal(voiceSplit.second.interim, "");
+  assert.equal(voiceSplit.second.editable, true);
+  assert.equal(voiceSplit.second.box, await evaluate(`ui.testQueue[1].text`));
   assert.doesNotMatch(voiceSplit.second.box, /이전구절음성조각/);
 
   const edited = await evaluate(`(() => {
@@ -362,18 +372,45 @@ try {
     document.querySelector('[data-testjump="2"]').click();
     document.getElementById("modeAudioBtn").click();
     const card3 = ui.testQueue[2];
-    ui.transcriptFinal = (card3.title || "") + " " + card3.ref + " " + card3.text;
+    const recognized = (card3.title || "") + " " + card3.ref + " 틀린인식";
+    const corrected = (card3.title || "") + " " + card3.ref + " " + card3.text;
+    ui.transcriptFinal = recognized;
+    const box = document.getElementById("transcriptInput");
+    box.value = recognized;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    box.value = corrected;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("modeTextBtn").click();
+    const textAfterSwitch = document.getElementById("testInput") ? document.getElementById("testInput").value : "";
+    document.getElementById("modeAudioBtn").click();
+    const audioAfterSwitch = document.getElementById("transcriptInput") ? document.getElementById("transcriptInput").value : "";
+    document.getElementById("saveVerseBtn").click();
+    document.querySelector('[data-testjump="2"]').click();
+    const restored = document.getElementById("transcriptInput") ? document.getElementById("transcriptInput").value : "";
+    const again = restored + "";
+    document.getElementById("transcriptInput").value = corrected;
+    document.getElementById("transcriptInput").dispatchEvent(new Event("input", { bubbles: true }));
     document.getElementById("saveVerseBtn").click();
     return {
       saved: ReciteTest.savedCount(ui.testSession),
       first: ReciteTest.restoreView(ui.testSession, 0).text,
       thirdMode: ReciteTest.restoreView(ui.testSession, 2).mode,
+      thirdAnswer: ReciteTest.restoreView(ui.testSession, 2).transcript,
+      textAfterSwitch,
+      audioAfterSwitch,
+      restored,
+      again,
+      corrected,
       log: state.testLog.length
     };
   })()`);
   assert.equal(edited.saved, 3);
   assert.match(edited.first, /수정/);
   assert.equal(edited.thirdMode, "audio");
+  assert.equal(edited.textAfterSwitch, edited.corrected);
+  assert.equal(edited.audioAfterSwitch, edited.corrected);
+  assert.equal(edited.restored, edited.corrected);
+  assert.equal(edited.thirdAnswer, edited.corrected);
   assert.equal(edited.log, 0);
 
   const graded = await evaluate(`(() => {
@@ -401,6 +438,9 @@ try {
   assert.equal(graded.audioTests, 1);
   assert.ok(graded.modes.includes("audio"));
   assert.ok(graded.modes.includes("text"));
+  const audioScore = await evaluate(`(state.testLog.find(r => r.mode==="audio") || {}).score`);
+  assert.equal(audioScore, 100, "edited audio transcript should grade as the corrected text");
+  assert.doesNotMatch(graded.text, /틀린인식/);
 
   const single = await evaluate(`(() => {
     state.memoryCards.oyo = [
