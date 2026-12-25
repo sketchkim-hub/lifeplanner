@@ -373,6 +373,22 @@ input,textarea,select{font-family:inherit;}
 .test-range-picker{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;}
 .test-range-picker input{width:44px;border:1px solid var(--line);border-radius:6px;padding:3px 5px;font-size:12px;text-align:center;}
 .score-tag{font-weight:700;font-size:15px;}
+.test-verse-nav{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 12px;}
+.test-verse-chip{
+  min-width:44px;min-height:44px;border:1px solid var(--line);background:var(--card);
+  border-radius:10px;font-size:13px;font-weight:700;color:var(--navy);padding:6px 8px;
+}
+.test-verse-chip.saved{border-color:var(--sage);background:rgba(91,107,79,0.12);color:var(--sage);}
+.test-verse-chip.current{border-color:var(--navy);background:var(--navy);color:var(--on-navy);}
+.test-verse-chip.current.saved{background:var(--sage);border-color:var(--sage);color:var(--on-accent);}
+.test-saved-flag{display:inline-block;font-size:11.5px;font-weight:700;color:var(--sage);}
+.test-batch-bar{margin-top:14px;display:flex;flex-direction:column;gap:8px;}
+.test-nav-row{display:flex;gap:8px;flex-wrap:wrap;}
+.test-nav-row .btn{flex:1;min-height:44px;}
+.test-answer-line{font-size:12.5px;color:var(--ink-soft);margin-top:8px;line-height:1.6;white-space:pre-wrap;}
+.test-result-card{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--card);margin-top:12px;}
+.test-result-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;}
+.test-result-label{font-size:12px;font-weight:700;color:var(--navy-soft);margin:10px 0 4px;}
 
 /* ---------- Calendar ---------- */
 .cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
@@ -1134,6 +1150,7 @@ body.pv-open{overflow:hidden;}
 <script src="pepnote-panel.js"></script>
 <script src="memo-select.js"></script>
 <script src="quotes-data.js"></script>
+<script src="recite-test.js"></script>
 <script>
 /* =========================================================
    Firebase 설정
@@ -1318,12 +1335,14 @@ function defaultUi(){
   tab:"home", memTab:"five", memGroup:"all", planMonthFilter:0, calYear:TODAY.getFullYear(), calMonth:TODAY.getMonth(),
   testCat:null, testQueue:[], testIdx:0, testFlipped:false,
   testMode:"text", recording:false, transcriptFinal:"", transcriptInterim:"",
+  testSession:null, testShowResults:false,
   listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", bibleBook:"디모데전서", editingCardId:null, testBulkMode:false, quoteTheme:"all",
   openGroups:{}, openEntries:{}
   };
 }
 let ui = defaultUi();
 let recognition = null;
+let voiceGen = 0;
 // 클라우드에서 기록을 정상적으로 불러온 뒤에만 true. false인 동안에는 저장을 막아서
 // 불러오기 실패로 비어 있는 상태가 기존 기록을 덮어쓰지 않게 해요.
 let dataLoaded = false;
@@ -3419,7 +3438,7 @@ function renderMemory(){
 
   <div class="card">
     <div class="section-title">🎯 암송 테스트</div>
-    <p class="section-desc">5·8구절은 힌트 없이 제목·장절·본문을 전부 떠올려 채점하고, 60·180구절·내 구절은 카드 앞면(참조)만 보고 뒤집어 확인하거나 타이핑해 채점해요.</p>
+    <p class="section-desc">5·8구절은 힌트 없이 제목·장절·본문을 전부 떠올려 한꺼번에 채점하고, 60·180구절·내 구절은 구절마다 입력하거나 녹음한 뒤 저장하고 마지막에 한꺼번에 채점해요. 카드 앞면(참조)만 보고 뒤집어 확인할 수도 있어요.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
       ${MEM_CATEGORIES.map(c=>{
         if(c.id==="five"||c.id==="eight"){
@@ -3597,26 +3616,35 @@ function renderMemList(){
 }
 function escapeHtml(s){ return s.replace(/[&<>"]/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m])); }
 
+function beginSequentialTest(catId, queue){
+  isolateVerseVoice();
+  ui.testCat = catId; ui.testBulkMode = false;
+  ui.testQueue = queue; ui.testIdx=0; ui.testFlipped=false;
+  ui.testMode = "text"; ui.testShowResults = false;
+  ui.testSession = (typeof ReciteTest!=="undefined") ? ReciteTest.createSession(queue.length) : null;
+  ui.transcriptFinal = ""; ui.transcriptInterim = "";
+  renderTestArea();
+  const area = document.getElementById("testArea");
+  if(area) area.scrollIntoView({behavior:"smooth", block:"start"});
+}
 function startTest(catId){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
-  ui.testCat = catId; ui.testBulkMode = false;
-  ui.testQueue = [...cards].sort(()=>Math.random()-0.5); ui.testIdx=0; ui.testFlipped=false;
-  renderTestArea();
+  beginSequentialTest(catId, [...cards].sort(()=>Math.random()-0.5));
 }
 function startTestRange(catId, from, to){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
   const slice = cards.slice(from-1, to);
   if(!slice.length){ showToast("선택한 구간에 카드가 없어요."); return; }
-  ui.testCat = catId; ui.testBulkMode = false;
-  ui.testQueue = [...slice].sort(()=>Math.random()-0.5); ui.testIdx=0; ui.testFlipped=false;
-  renderTestArea();
+  beginSequentialTest(catId, [...slice].sort(()=>Math.random()-0.5));
 }
 function startBulkTest(catId){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
+  isolateVerseVoice();
   ui.testCat = catId; ui.testBulkMode = true;
+  ui.testSession = null; ui.testShowResults = false;
   renderTestAreaBulk();
 }
 function renderTestAreaBulk(){
@@ -3660,20 +3688,188 @@ function renderTestAreaBulk(){
     announceGamify(before);
   });
 }
+function captureTestDraft(){
+  if(!ui.testSession || typeof ReciteTest==="undefined") return;
+  const idx = ui.testIdx;
+  const draft = ReciteTest.restoreView(ui.testSession, idx);
+  draft.mode = ui.testMode;
+  if(ui.testMode==="text"){
+    const el = document.getElementById("testInput");
+    if(el) draft.text = el.value;
+  } else {
+    draft.transcript = ui.transcriptFinal || draft.transcript || "";
+  }
+  ReciteTest.writeDraft(ui.testSession, idx, draft);
+}
+function applyTestView(idx){
+  const view = (ui.testSession && typeof ReciteTest!=="undefined")
+    ? ReciteTest.restoreView(ui.testSession, idx)
+    : {mode:"text", text:"", transcript:""};
+  ui.testIdx = idx;
+  ui.testFlipped = false;
+  ui.testMode = view.mode || "text";
+  ui.transcriptFinal = view.transcript || "";
+  ui.transcriptInterim = "";
+  ui.recording = false;
+}
+function goToTestVerse(idx){
+  if(!ui.testQueue.length) return;
+  const next = Math.max(0, Math.min(ui.testQueue.length-1, idx));
+  captureTestDraft();
+  isolateVerseVoice();
+  applyTestView(next);
+  ui.testShowResults = false;
+  renderTestArea();
+}
+function currentTestAnswer(){
+  captureTestDraft();
+  const view = ReciteTest.restoreView(ui.testSession, ui.testIdx);
+  if(ui.testMode==="audio"){
+    return {mode:"audio", text:view.text||"", transcript: ui.transcriptFinal || view.transcript || ""};
+  }
+  const el = document.getElementById("testInput");
+  return {mode:"text", text: el ? el.value : (view.text||""), transcript: view.transcript||""};
+}
+function saveCurrentTestVerse(opts){
+  const goNext = !opts || opts.goNext !== false;
+  if(!ui.testSession || typeof ReciteTest==="undefined"){ showToast("테스트를 다시 시작해 주세요."); return false; }
+  const answer = currentTestAnswer();
+  const saved = ReciteTest.saveAnswer(ui.testSession, ui.testIdx, answer);
+  if(!saved.ok){
+    showToast(ui.testMode==="audio" ? "녹음된 암송 내용이 없어요. 먼저 녹음해 주세요." : "암송한 내용을 입력해 주세요.");
+    return false;
+  }
+  isolateVerseVoice();
+  const single = ui.testQueue.length===1;
+  if(single && opts && opts.gradeNow){
+    showToast("답안을 저장했어요.");
+    gradeSavedVerses();
+    return true;
+  }
+  showToast("이 구절을 저장했어요.");
+  if(goNext && !single){
+    applyTestView(ReciteTest.nextIndexAfterSave(ui.testSession, ui.testIdx));
+  } else {
+    applyTestView(ui.testIdx);
+  }
+  renderTestArea();
+  return true;
+}
+function gradeSavedVerses(){
+  const cat = MEM_CATEGORIES.find(c=>c.id===ui.testCat);
+  if(!cat || !ui.testSession || typeof ReciteTest==="undefined"){ showToast("테스트를 다시 시작해 주세요."); return; }
+  captureTestDraft();
+  isolateVerseVoice();
+  if(!ReciteTest.savedCount(ui.testSession)){
+    showToast("저장한 구절이 없어요. 먼저 답안을 저장해 주세요.");
+    return;
+  }
+  const before = snapshotGamify();
+  const results = ReciteTest.gradeSession(ui.testSession, ui.testQueue, cat, diffScore);
+  results.items.forEach(item=>{
+    if(!item.saved) return;
+    if(item.missingText) return;
+    state.gamifyCounts.reviewCount++;
+    if(item.mode==="audio"){
+      state.gamifyCounts.audioTests++;
+      if(item.pct>=80) state.gamifyCounts.audioGood++;
+    }
+    logTestResult(cat, item.card, item.mode, item.pct);
+  });
+  persist("gamifyCounts");
+  ui.testShowResults = true;
+  renderTestArea();
+  announceGamify(before);
+}
+function renderTestVerseNav(){
+  if(!ui.testSession || ui.testQueue.length<2) return "";
+  return `<div class="test-verse-nav" id="testVerseNav">${ui.testQueue.map((_,i)=>{
+    const saved = ReciteTest.isSaved(ui.testSession, i);
+    const current = i===ui.testIdx && !ui.testShowResults;
+    return `<button type="button" class="test-verse-chip ${saved?"saved":""} ${current?"current":""}" data-testjump="${i}" aria-label="${i+1}번째 구절${saved?" 저장됨":""}">${i+1}</button>`;
+  }).join("")}</div>`;
+}
+function renderTestResults(){
+  const area = document.getElementById("testArea");
+  const cat = MEM_CATEGORIES.find(c=>c.id===ui.testCat);
+  const results = ui.testSession && ui.testSession.results;
+  if(!area || !results){ renderTestArea(); return; }
+  const unsaved = results.total - results.graded;
+  area.innerHTML = `
+    <div class="test-stage" id="testResults">
+      ${renderTestVerseNav()}
+      <div class="diff-box">
+        <span class="score-tag" style="font-size:17px;color:${scoreColor(results.avg)}">한꺼번에 채점 결과</span>
+        <div class="test-answer-line">저장 ${results.saved}구절 · 채점 ${results.graded}구절 · 맞은 구절 ${results.passed} / ${results.graded} · 평균 ${results.avg}%</div>
+        ${unsaved?`<div class="test-answer-line">저장하지 않은 ${unsaved}구절은 채점에서 빠졌어요.</div>`:""}
+      </div>
+      ${results.items.map(item=>{
+        const card = item.card || {};
+        if(!item.saved){
+          return `<div class="test-result-card"><div class="test-result-head"><b>${item.idx+1}구절 · ${escapeHtml(card.ref||"")}</b><span>미입력</span></div></div>`;
+        }
+        if(item.missingText){
+          return `<div class="test-result-card"><div class="test-result-head"><b>${item.idx+1}구절 · ${escapeHtml(card.ref||"")}</b><span>본문 없음</span></div></div>`;
+        }
+        return `<div class="test-result-card">
+          <div class="test-result-head">
+            <b>${item.idx+1}구절 · ${card.title?escapeHtml(card.title)+" · ":""}${escapeHtml(card.ref||"")}</b>
+            <span class="score-tag" style="color:${scoreColor(item.pct)}">${item.pct}%</span>
+          </div>
+          <div class="test-result-label">${item.mode==="audio"?"내 음성 답안":"내 답안"}</div>
+          <div class="test-answer-line">${escapeHtml(item.answer)}</div>
+          <div class="test-result-label">정답 비교</div>
+          <div class="diff-box" style="margin-top:0;">${item.html}</div>
+          ${card.text?`<div class="bible-attr" style="margin-top:8px;">${escapeHtml(BIBLE_ATTRIBUTION)}</div>`:""}
+        </div>`;
+      }).join("")}
+      <div class="test-batch-bar">
+        <button class="btn outline" id="editSavedBtn">저장한 구절 수정하기</button>
+        <button class="btn sage" id="closeTestBtn">테스트 마치기</button>
+      </div>
+    </div>`;
+  bindTestVerseNav();
+  document.getElementById("editSavedBtn").addEventListener("click",()=>{
+    ui.testShowResults = false;
+    const firstSaved = ui.testSession.answers.findIndex(a=>a && a.saved);
+    applyTestView(firstSaved>=0 ? firstSaved : 0);
+    renderTestArea();
+  });
+  document.getElementById("closeTestBtn").addEventListener("click",()=>{
+    isolateVerseVoice();
+    ui.testCat = null; ui.testQueue = []; ui.testIdx = 0; ui.testFlipped = false;
+    ui.testSession = null; ui.testShowResults = false;
+    renderAll();
+  });
+}
+function bindTestVerseNav(){
+  document.querySelectorAll("[data-testjump]").forEach(b=>b.addEventListener("click",()=>{
+    goToTestVerse(Number(b.dataset.testjump));
+  }));
+}
 function renderTestArea(){
   const area = document.getElementById("testArea");
   if(!area) return;
   if(!ui.testCat || !ui.testQueue.length){ area.innerHTML=""; return; }
+  if(ui.testShowResults && ui.testSession && ui.testSession.results){ renderTestResults(); return; }
   const cat = MEM_CATEGORIES.find(c=>c.id===ui.testCat);
   const card = ui.testQueue[ui.testIdx];
   if(!card){
-    stopVoiceTest();
+    isolateVerseVoice();
     area.innerHTML = `<div class="empty">🎉 이 세트의 테스트를 모두 마쳤어요. 다른 세트를 골라보세요.</div>`;
     return;
   }
+  if(!ui.testSession && typeof ReciteTest!=="undefined") ui.testSession = ReciteTest.createSession(ui.testQueue.length);
+  const savedN = ui.testSession ? ReciteTest.savedCount(ui.testSession) : 0;
+  const savedHere = ui.testSession ? ReciteTest.isSaved(ui.testSession, ui.testIdx) : false;
+  const view = ui.testSession ? ReciteTest.restoreView(ui.testSession, ui.testIdx) : {text:"", transcript:""};
+  const single = ui.testQueue.length===1;
+  const textValue = view.text || "";
+  const batchLabel = single ? "채점하기" : "한꺼번에 채점";
   area.innerHTML = `
     <div class="test-stage">
-      <div class="test-progress">${ui.testIdx+1} / ${ui.testQueue.length}</div>
+      <div class="test-progress">${ui.testIdx+1} / ${ui.testQueue.length} · 저장 ${savedN}구절${savedHere?' · <span class="test-saved-flag">이 구절 저장됨</span>':""}</div>
+      ${renderTestVerseNav()}
       <div class="flip-zone">
         <div class="flip-card ${ui.testFlipped?"flipped":""}" id="testFlipCard">
           <div class="flip-face flip-front">
@@ -3690,82 +3886,80 @@ function renderTestArea(){
       </div>
 
       <div class="mode-toggle">
-        <button class="btn small ${ui.testMode==="text"?"":"outline"}" id="modeTextBtn">✍️ 텍스트로 채점</button>
+        <button class="btn small ${ui.testMode==="text"?"":"outline"}" id="modeTextBtn">✍️ 텍스트로 입력</button>
         <button class="btn small ${ui.testMode==="audio"?"":"outline"}" id="modeAudioBtn">🎙️ 음성으로 암송</button>
       </div>
 
       ${ui.testMode==="text" ? `
         <div class="field">
-          <label>암송한 내용을 직접 입력해 채점해 보세요</label>
-          <textarea id="testInput" placeholder="기억나는 대로 입력해 보세요"></textarea>
+          <label>암송한 내용을 입력한 뒤 저장해 주세요</label>
+          <textarea id="testInput" placeholder="기억나는 대로 입력해 보세요">${escapeHtml(textValue)}</textarea>
         </div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn sage small" id="gradeBtn">채점하기</button>
-          <button class="btn outline small" id="nextBtn">다음 카드 →</button>
-        </div>
-        <div id="gradeResult"></div>
       ` : `
         <div class="voice-box">
           <p style="font-size:12px;color:var(--ink-soft);line-height:1.6;">
             "${escapeHtml(card.title||cat.title)}" → "${escapeHtml(card.ref)}" → 본문 순서로 소리내어 암송하고 녹음해 보세요.
             (Chrome 브라우저 · https 환경 · 마이크 권한 필요)
           </p>
-          <button class="btn ${ui.recording?"danger":"sage"} small" id="recBtn">
-            ${ui.recording?'<span class="rec-dot"></span>녹음 중지':"🎙️ 녹음 시작"}
-          </button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn ${ui.recording?"danger":"sage"} small" id="recBtn">
+              ${ui.recording?'<span class="rec-dot"></span>녹음 중지':"🎙️ 녹음 시작"}
+            </button>
+            ${ui.transcriptFinal && !ui.recording?`<button class="btn outline small" id="rerecordBtn">다시 녹음</button>`:""}
+          </div>
           <div class="transcript-box" id="transcriptBox">${
             ui.transcriptFinal||ui.transcriptInterim
               ? escapeHtml(ui.transcriptFinal)+'<span style="color:var(--ink-soft)">'+escapeHtml(ui.transcriptInterim)+'</span>'
               : '<span style="color:var(--ink-soft)">여기에 인식된 음성이 표시돼요…</span>'
           }</div>
-          <div style="display:flex;gap:8px;">
-            <button class="btn sage small" id="gradeAudioBtn" ${!ui.transcriptFinal?"disabled":""}>채점하기</button>
-            <button class="btn outline small" id="nextBtnAudio">다음 카드 →</button>
-          </div>
-          <div id="audioGradeResult"></div>
         </div>
       `}
+      <div class="test-nav-row">
+        ${single?"":`<button class="btn outline small" id="prevVerseBtn" ${ui.testIdx<=0?"disabled":""}>← 이전 구절</button>`}
+        <button class="btn sage small" id="saveVerseBtn">${single?"저장하고 채점하기":"이 구절 저장"}</button>
+        ${single?"":`<button class="btn outline small" id="nextVerseBtn" ${ui.testIdx>=ui.testQueue.length-1?"disabled":""}>다음 구절 →</button>`}
+      </div>
+      <div class="test-batch-bar">
+        <button class="btn sage" id="batchGradeBtn" ${savedN?"":"disabled"}>${batchLabel}${single?"":` (${savedN}구절)`}</button>
+      </div>
     </div>`;
 
-  document.getElementById("testFlipCard").addEventListener("click",()=>{ ui.testFlipped=!ui.testFlipped; renderTestArea(); });
-  document.getElementById("modeTextBtn").addEventListener("click",()=>{ stopVoiceTest(); ui.testMode="text"; renderTestArea(); });
-  document.getElementById("modeAudioBtn").addEventListener("click",()=>{ ui.testMode="audio"; ui.transcriptFinal=""; ui.transcriptInterim=""; renderTestArea(); });
+  document.getElementById("testFlipCard").addEventListener("click",()=>{ captureTestDraft(); ui.testFlipped=!ui.testFlipped; renderTestArea(); });
+  document.getElementById("modeTextBtn").addEventListener("click",()=>{
+    captureTestDraft(); isolateVerseVoice(); ui.testMode="text"; applyTestView(ui.testIdx); ui.testMode="text"; renderTestArea();
+  });
+  document.getElementById("modeAudioBtn").addEventListener("click",()=>{
+    captureTestDraft(); isolateVerseVoice();
+    const viewNow = ReciteTest.restoreView(ui.testSession, ui.testIdx);
+    ui.testMode="audio";
+    ui.transcriptFinal = viewNow.transcript || "";
+    ui.transcriptInterim = "";
+    renderTestArea();
+  });
+  bindTestVerseNav();
+  const prevBtn = document.getElementById("prevVerseBtn");
+  if(prevBtn) prevBtn.addEventListener("click",()=>goToTestVerse(ui.testIdx-1));
+  const nextBtn = document.getElementById("nextVerseBtn");
+  if(nextBtn) nextBtn.addEventListener("click",()=>goToTestVerse(ui.testIdx+1));
+  document.getElementById("saveVerseBtn").addEventListener("click",()=>{
+    saveCurrentTestVerse(single ? {goNext:false, gradeNow:true} : {goNext:true});
+  });
+  document.getElementById("batchGradeBtn").addEventListener("click",()=>{
+    if(single && !ReciteTest.isSaved(ui.testSession, 0)){
+      saveCurrentTestVerse({goNext:false, gradeNow:true});
+      return;
+    }
+    captureTestDraft();
+    gradeSavedVerses();
+  });
 
-  if(ui.testMode==="text"){
-    document.getElementById("nextBtn").addEventListener("click",()=>{ ui.testIdx++; ui.testFlipped=false; renderTestArea(); });
-    document.getElementById("gradeBtn").addEventListener("click",()=>{
-      const val = document.getElementById("testInput").value;
-      const res = document.getElementById("gradeResult");
-      if(!card.text){ res.innerHTML = `<div class="diff-box">등록된 본문이 없어 채점할 수 없어요. 카드 관리에서 본문을 먼저 입력해 주세요.</div>`; return; }
-      const before = snapshotGamify();
-      const {pct, html} = diffScore(card.text, val);
-      res.innerHTML = `<div class="diff-box"><span class="score-tag" style="color:${pct>=85?"var(--sage)":pct>=50?"var(--gold)":"var(--brick)"}">일치도 ${pct}%</span><br><br>${html}</div>`;
-      state.gamifyCounts.reviewCount++;
-      persist("gamifyCounts");
-      logTestResult(cat, card, "text", pct);
-      announceGamify(before);
-    });
-  } else {
+  if(ui.testMode==="audio"){
     document.getElementById("recBtn").addEventListener("click",()=>{
-      if(ui.recording) stopVoiceTest(); else startVoiceTest();
+      if(ui.recording){ stopVoiceTest(); captureTestDraft(); renderTestArea(); }
+      else startVoiceTest();
     });
-    document.getElementById("nextBtnAudio").addEventListener("click",()=>{
-      stopVoiceTest(); ui.testIdx++; ui.testFlipped=false; ui.transcriptFinal=""; ui.transcriptInterim=""; renderTestArea();
-    });
-    document.getElementById("gradeAudioBtn").addEventListener("click",()=>{
-      const res = document.getElementById("audioGradeResult");
-      if(!card.text){ res.innerHTML = `<div class="diff-box">등록된 본문이 없어 채점할 수 없어요. 카드 관리에서 본문을 먼저 입력해 주세요.</div>`; return; }
-      const before = snapshotGamify();
-      const expected = `${card.title||cat.title} ${card.ref} ${card.text}`;
-      const {pct, html} = diffScore(expected, ui.transcriptFinal);
-      res.innerHTML = `<div class="diff-box"><span class="score-tag" style="color:${pct>=85?"var(--sage)":pct>=50?"var(--gold)":"var(--brick)"}">일치도 ${pct}%</span><br><br>${html}</div>`;
-      state.gamifyCounts.reviewCount++;
-      state.gamifyCounts.audioTests++;
-      if(pct>=80) state.gamifyCounts.audioGood++;
-      persist("gamifyCounts");
-      logTestResult(cat, card, "audio", pct);
-      announceGamify(before);
-    });
+    const rerecordBtn = document.getElementById("rerecordBtn");
+    if(rerecordBtn) rerecordBtn.addEventListener("click",()=>startVoiceTest({fresh:true}));
   }
 }
 function logTestResult(cat, card, mode, pct){
@@ -3783,10 +3977,17 @@ function logTestResult(cat, card, mode, pct){
 
 
 /* ---------- 음성 인식 (Web Speech API) ---------- */
-function startVoiceTest(){
+function startVoiceTest(opts){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if(!SR){ showToast("이 브라우저는 음성 인식을 지원하지 않아요. Chrome에서 열어주세요."); return; }
-  ui.recording = true; ui.transcriptFinal=""; ui.transcriptInterim="";
+  const fresh = !!(opts && opts.fresh);
+  captureTestDraft();
+  const keep = fresh ? "" : (ui.transcriptFinal || "");
+  isolateVerseVoice();
+  const gen = ++voiceGen;
+  ui.recording = true;
+  ui.transcriptFinal = keep;
+  ui.transcriptInterim = "";
   renderTestArea();
   let lastFinalChunk = "";
   try{
@@ -3795,6 +3996,7 @@ function startVoiceTest(){
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = (e)=>{
+      if(gen!==voiceGen) return;
       let interim="";
       for(let i=e.resultIndex;i<e.results.length;i++){
         const t = e.results[i][0].transcript;
@@ -3812,16 +4014,16 @@ function startVoiceTest(){
       ui.transcriptInterim = interim;
       const box = document.getElementById("transcriptBox");
       if(box) box.innerHTML = escapeHtml(ui.transcriptFinal)+'<span style="color:var(--ink-soft)">'+escapeHtml(ui.transcriptInterim)+'</span>';
-      const gb = document.getElementById("gradeAudioBtn");
-      if(gb) gb.disabled = !ui.transcriptFinal;
     };
     recognition.onerror = (e)=>{
+      if(gen!==voiceGen) return;
       if(e.error==="no-speech" || e.error==="aborted") return;
       showToast("음성 인식 오류: "+e.error);
     };
     // 안드로이드 기기에서는 인식이 스스로 끊긴 뒤 즉시 재시작하면 같은 구간을 다시 확정 처리해
     // 문장이 중복 반복되는 문제가 있어, 자동 재시작 없이 멈추고 사용자가 다시 눌러 이어가도록 했어요.
     recognition.onend = ()=>{
+      if(gen!==voiceGen) return;
       if(ui.recording){
         ui.recording = false;
         const btn = document.getElementById("recBtn");
@@ -3838,6 +4040,16 @@ function startVoiceTest(){
 function stopVoiceTest(){
   ui.recording = false;
   if(recognition){ try{ recognition.onend=null; recognition.stop(); }catch(e){} }
+}
+function isolateVerseVoice(){
+  voiceGen++;
+  ui.recording = false;
+  ui.transcriptFinal = "";
+  ui.transcriptInterim = "";
+  if(recognition){
+    try{ recognition.onresult=null; recognition.onerror=null; recognition.onend=null; recognition.abort(); }catch(e){}
+    recognition = null;
+  }
 }
 function diffScore(original, typed){
   const oWords = original.trim().split(/\s+/).filter(Boolean);
@@ -6531,7 +6743,8 @@ function resetSession(){
   pendingMarkSync = { highlights:false, reading:false };
   pendingMemoSync = false;
   state = defaultState();
-  if(recognition){ try{ recognition.onend=null; recognition.abort(); }catch(e){} recognition = null; }
+  if(typeof isolateVerseVoice==="function") isolateVerseVoice();
+  else if(recognition){ try{ recognition.onend=null; recognition.abort(); }catch(e){} recognition = null; }
   try{ stopTTS(); }catch(e){}
   ui = defaultUi();
   ebkCoverPhotoData = null;
@@ -6609,6 +6822,9 @@ auth.onAuthStateChanged(async (user)=>{
 
 if(typeof splitTextForSpeech!=="function"){
   console.error("tts-speech.js 를 불러오지 못했습니다.");
+}
+if(typeof ReciteTest==="undefined"){
+  console.error("recite-test.js 를 불러오지 못했습니다.");
 }
 
 loadNavVerses().then(()=>{

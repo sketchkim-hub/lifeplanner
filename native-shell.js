@@ -109,6 +109,9 @@
     ui.testIdx = 0;
     ui.testFlipped = false;
     ui.testBulkMode = false;
+    ui.testSession = null;
+    ui.testShowResults = false;
+    if (typeof stopVoiceTest === "function") stopVoiceTest();
     if (typeof renderAll === "function") renderAll();
     return true;
   }
