@@ -436,6 +436,61 @@ input,textarea,select{font-family:inherit;}
 }
 .day-memo-actions{display:flex;justify-content:flex-end;margin-top:8px;}
 
+/* ---------- 1년 목표 ---------- */
+.yg-card{margin-top:18px;}
+.yg-head{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;
+}
+.yg-head .section-desc{margin-bottom:0;}
+.yg-nav{display:flex;align-items:center;gap:6px;flex:none;}
+.yg-year{
+  font-family:'Noto Serif KR',serif;font-weight:700;color:var(--navy);
+  font-size:16px;min-width:4.6em;text-align:center;
+}
+.yg-progress{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin:14px 0 8px;font-size:12.5px;font-weight:700;color:var(--sage);
+}
+.yg-progress span{color:var(--ink-soft);font-weight:600;}
+.yg-motto{margin-top:12px;}
+.yg-motto textarea{
+  width:100%;max-width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;
+  padding:9px 11px;font-size:16px;background:var(--input);color:var(--ink);min-height:72px;
+  line-height:1.6;resize:vertical;font-family:inherit;
+}
+.yg-motto textarea:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
+.yg-list{list-style:none;margin:0;padding:0;}
+.yg-item{
+  display:flex;align-items:flex-start;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);
+}
+.yg-item:last-child{border-bottom:none;}
+.yg-check{
+  flex:none;width:28px;height:28px;margin-top:2px;border-radius:8px;border:2px solid var(--line);
+  background:var(--input);color:transparent;font-size:15px;font-weight:900;line-height:1;
+}
+.yg-check.on{border-color:var(--sage);background:var(--sage);color:var(--on-accent);}
+.yg-text{
+  flex:1;min-width:0;border:none;background:transparent;padding:4px 2px;text-align:left;
+  color:var(--ink);font-size:14.5px;line-height:1.5;overflow-wrap:anywhere;cursor:pointer;
+}
+.yg-text.done{text-decoration:line-through;color:var(--ink-soft);}
+.yg-edit{
+  flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:7px 10px;
+  font-size:16px;background:var(--input);color:var(--ink);
+}
+.yg-edit:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
+.yg-del{
+  flex:none;border:1px solid var(--line);background:transparent;color:var(--ink-soft);
+  border-radius:7px;padding:6px 9px;font-size:12px;font-weight:600;
+}
+.yg-add{display:flex;gap:6px;margin-top:12px;}
+.yg-add input{
+  flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:9px 11px;
+  font-size:16px;background:var(--input);color:var(--ink);
+}
+.yg-add input:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
+.yg-empty{margin-top:8px;}
+
 /* ---------- 일정 / 할일 ---------- */
 .list-nav{display:flex;align-items:center;gap:10px;margin:10px 0 14px;}
 .list-nav span{font-size:12.5px;font-weight:700;color:var(--navy);flex:1;text-align:center;}
@@ -995,6 +1050,9 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
   .cal-legend{gap:8px 10px;font-size:11px;}
   .cal-month{font-size:16.5px;min-width:0;}
   .cal-nav{gap:4px;}
+  .yg-year{font-size:15px;}
+  .yg-add{flex-wrap:wrap;}
+  .yg-add .btn{flex:1 1 auto;}
 
   .memtabs{gap:5px;}
   .memtab{font-size:11.5px;padding:6px 11px;}
@@ -1152,6 +1210,7 @@ body.pv-open{overflow:hidden;}
 <script src="calendar-holidays-data.js"></script>
 <script src="calendar-holidays.js"></script>
 <script src="calendar-memo.js"></script>
+<script src="yearly-goals.js"></script>
 <script src="pepnote-sync.js"></script>
 <script src="pepnote-panel.js"></script>
 <script src="memo-select.js"></script>
@@ -1332,13 +1391,16 @@ function defaultState(){
   settings: {tzOffsetMinutes: 540},
   gamifyCounts: {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0},
   dayMemos: {},
-  dayMemosSavedAt: 0
+  dayMemosSavedAt: 0,
+  yearlyGoals: {},
+  yearlyGoalsSavedAt: 0
   };
 }
 let state = defaultState();
 function defaultUi(){
   return {
   tab:"home", memTab:"five", memGroup:"all", planMonthFilter:0, calYear:TODAY.getFullYear(), calMonth:TODAY.getMonth(),
+  goalYear: TODAY.getFullYear(), ygEditId:null,
   testCat:null, testQueue:[], testIdx:0, testFlipped:false,
   testMode:"text", recording:false, transcriptFinal:"", transcriptInterim:"",
   testSession:null, testShowResults:false,
@@ -1354,6 +1416,7 @@ let voiceGen = 0;
 let dataLoaded = false;
 let pendingMarkSync = { highlights:false, reading:false };
 let pendingMemoSync = false;
+let pendingYearlyGoalsSync = false;
 
 async function loadAllFromFirestore(){
   if(!currentUser) return false;
@@ -1369,6 +1432,7 @@ async function loadAllFromFirestore(){
       const d = snap.data() || {};
       const marks = adoptMarks(d);
       const memos = adoptMemos(d);
+      const goals = adoptYearlyGoals(d);
       state = {
         readingProgress: marks.reading,
         readingProgressSavedAt: marks.readingSavedAt,
@@ -1385,14 +1449,18 @@ async function loadAllFromFirestore(){
         settings: d.settings || {tzOffsetMinutes: 540},
         gamifyCounts: d.gamifyCounts || {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0},
         dayMemos: memos.memos,
-        dayMemosSavedAt: memos.savedAt
+        dayMemosSavedAt: memos.savedAt,
+        yearlyGoals: goals.goals,
+        yearlyGoalsSavedAt: goals.savedAt
       };
       pendingMarkSync = { highlights: marks.uploadHighlights, reading: marks.uploadReading };
       pendingMemoSync = memos.upload;
+      pendingYearlyGoalsSync = goals.upload;
     } else {
       // 최초 로그인: 이 기기에만 있던 형광펜·읽음·날짜 메모가 있으면 함께 올리고, 나머지 필드는 비워 둡니다.
       const marks = adoptMarks({});
       const memos = adoptMemos({});
+      const goals = adoptYearlyGoals({});
       state = defaultState();
       state.readingProgress = marks.reading;
       state.readingProgressSavedAt = marks.readingSavedAt;
@@ -1400,20 +1468,25 @@ async function loadAllFromFirestore(){
       state.bibleHighlightsSavedAt = marks.highlightsSavedAt;
       state.dayMemos = memos.memos;
       state.dayMemosSavedAt = memos.savedAt;
+      state.yearlyGoals = goals.goals;
+      state.yearlyGoalsSavedAt = goals.savedAt;
       await db.collection("users").doc(uid).set({
         email: currentUser.email, createdAt: firebase.firestore.FieldValue.serverTimestamp(), ...state
       });
       pendingMarkSync = { highlights:false, reading:false };
       pendingMemoSync = false;
+      pendingYearlyGoalsSync = false;
       if(!currentUser || currentUser.uid !== uid) return false;
     }
     dataLoaded = true;
     cacheMarksLocal();
     cacheMemosLocal();
+    cacheYearlyGoalsLocal();
     return true;
   }catch(e){
     state = defaultState();
     pendingMemoSync = false;
+    pendingYearlyGoalsSync = false;
     return false;
   }
 }
@@ -1455,6 +1528,42 @@ function flushMemoSync(){
   pendingMemoSync = false;
   persist("dayMemos");
 }
+function cacheYearlyGoalsLocal(){
+  if(typeof YearlyGoals==="undefined") return;
+  const uid = currentUser ? currentUser.uid : YearlyGoals.GUEST_ID;
+  try{
+    YearlyGoals.writeLocal(localStorage, uid, {
+      yearlyGoals: state.yearlyGoals,
+      yearlyGoalsSavedAt: state.yearlyGoalsSavedAt
+    });
+  }catch(e){}
+}
+function flushYearlyGoalsSync(){
+  if(!currentUser || !dataLoaded || !pendingYearlyGoalsSync) return;
+  pendingYearlyGoalsSync = false;
+  persist("yearlyGoals");
+}
+function hydrateYearlyGoalsLocal(){
+  if(typeof YearlyGoals==="undefined") return;
+  if(currentUser && dataLoaded) return;
+  const uid = currentUser ? currentUser.uid : YearlyGoals.GUEST_ID;
+  try{
+    const local = YearlyGoals.readLocal(localStorage, uid);
+    state.yearlyGoals = local.yearlyGoals;
+    state.yearlyGoalsSavedAt = local.yearlyGoalsSavedAt;
+  }catch(e){}
+}
+function adoptYearlyGoals(remote){
+  const doc = remote && typeof remote==="object" ? remote : {};
+  if(typeof YearlyGoals==="undefined" || !currentUser){
+    const goals = (doc.yearlyGoals && typeof doc.yearlyGoals==="object" && !Array.isArray(doc.yearlyGoals)) ? doc.yearlyGoals : {};
+    return { goals, savedAt: Number(doc.yearlyGoalsSavedAt) || 0, upload: false };
+  }
+  let local = YearlyGoals.emptyPack();
+  try{ local = YearlyGoals.readLocal(localStorage, currentUser.uid); }catch(e){}
+  const picked = YearlyGoals.pick(doc.yearlyGoals, doc.yearlyGoalsSavedAt, local.yearlyGoals, local.yearlyGoalsSavedAt);
+  return { goals: picked.map, savedAt: picked.savedAt, upload: picked.upload };
+}
 function adoptMemos(remote){
   const doc = remote && typeof remote==="object" ? remote : {};
   if(typeof CalendarMemo==="undefined" || !currentUser){
@@ -1492,10 +1601,15 @@ function adoptMarks(remote){
   };
 }
 async function persist(prop){
-  if(prop==="dayMemos"){
-    state.dayMemosSavedAt = Date.now();
-    cacheMemosLocal();
-    // 로그인 전이거나 클라우드를 아직 못 불러왔어도 이 기기 메모는 남긴다.
+  if(prop==="dayMemos" || prop==="yearlyGoals"){
+    if(prop==="dayMemos"){
+      state.dayMemosSavedAt = Date.now();
+      cacheMemosLocal();
+    } else {
+      state.yearlyGoalsSavedAt = Date.now();
+      cacheYearlyGoalsLocal();
+    }
+    // 로그인 전이거나 클라우드를 아직 못 불러왔어도 이 기기 기록은 남긴다.
     if(!currentUser || !dataLoaded) return;
   } else {
     if(!currentUser) return;
@@ -1505,10 +1619,11 @@ async function persist(prop){
     if(prop==="bibleHighlights" || prop==="readingProgress") cacheMarksLocal();
   }
   try{
-    // update()는 지정한 필드만 교체해요. 형광펜·읽음·날짜 메모도 자기 필드만 올리고,
+    // update()는 지정한 필드만 교체해요. 형광펜·읽음·날짜 메모·1년 목표도 자기 필드만 올리고,
     // 이메일·묵상·기도처럼 다른 기록은 그대로 둡니다.
     let patch;
     if(prop==="dayMemos" && typeof CalendarMemo!=="undefined") patch = CalendarMemo.userPatch(prop, state);
+    else if(prop==="yearlyGoals" && typeof YearlyGoals!=="undefined") patch = YearlyGoals.userPatch(prop, state);
     else if(typeof BibleMarks!=="undefined") patch = BibleMarks.userPatch(prop, state);
     else patch = {[prop]: state[prop]};
     await db.collection("users").doc(currentUser.uid).update(patch);
@@ -1516,6 +1631,8 @@ async function persist(prop){
   }catch(e){
     showToast(prop==="dayMemos"
       ? "메모는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
+      : prop==="yearlyGoals"
+      ? "1년 목표는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
       : "저장에 실패했어요. 잠시 후 다시 시도해 주세요.");
   }
 }
@@ -1553,11 +1670,14 @@ async function importDataFromFile(file){
       settings: d.settings || {tzOffsetMinutes: 540},
       gamifyCounts: d.gamifyCounts || {reviewCount:0, audioTests:0, audioGood:0, bookletsMade:0},
       dayMemos: (typeof CalendarMemo!=="undefined") ? CalendarMemo.normalize(d.dayMemos) : (d.dayMemos || {}),
-      dayMemosSavedAt: now
+      dayMemosSavedAt: now,
+      yearlyGoals: (typeof YearlyGoals!=="undefined") ? YearlyGoals.normalize(d.yearlyGoals) : (d.yearlyGoals || {}),
+      yearlyGoalsSavedAt: now
     };
     await db.collection("users").doc(currentUser.uid).update(state);
     cacheMarksLocal();
     cacheMemosLocal();
+    cacheYearlyGoalsLocal();
     migrateReadingProgressIfNeeded();
     migrateJournalIfNeeded();
     if(typeof PepnoteSync!=="undefined") PepnoteSync.onSaved();
@@ -1573,10 +1693,12 @@ async function resetAllData(){
     cleared.readingProgressSavedAt = now;
     cleared.bibleHighlightsSavedAt = now;
     cleared.dayMemosSavedAt = now;
+    cleared.yearlyGoalsSavedAt = now;
     await db.collection("users").doc(currentUser.uid).update(cleared);
     state = cleared;
     cacheMarksLocal();
     cacheMemosLocal();
+    cacheYearlyGoalsLocal();
     if(typeof PepnoteSync!=="undefined") PepnoteSync.onSaved();
     try{ await deleteAllPassages(); showToast("모든 데이터를 초기화했어요."); }
     catch(e){ showToast("데이터는 초기화했지만 본문 사진 일부를 지우지 못했어요. 다시 초기화해 주세요."); }
@@ -1629,6 +1751,7 @@ async function deleteAccountAndData(){
     await db.collection("users").doc(user.uid).delete();
     try{ if(typeof BibleMarks!=="undefined") BibleMarks.clearLocal(localStorage, user.uid); }catch(e){}
     try{ if(typeof CalendarMemo!=="undefined") CalendarMemo.clearLocal(localStorage, user.uid); }catch(e){}
+    try{ if(typeof YearlyGoals!=="undefined") YearlyGoals.clearLocal(localStorage, user.uid); }catch(e){}
   }catch(e){
     errEl.textContent = "기록을 삭제하지 못했어요. 계정과 기록은 그대로예요. 잠시 후 다시 시도해 주세요.";
     btn.disabled = false;
@@ -1923,6 +2046,175 @@ function pickQuote(seedShift=0){
   return list[((dayIdx % list.length)+list.length)%list.length];
 }
 let homeQuoteShift = 0;
+function goalYearKey(){
+  if(typeof YearlyGoals==="undefined") return String(TODAY.getFullYear());
+  return YearlyGoals.cleanYear(ui.goalYear) || YearlyGoals.currentYear(TODAY);
+}
+function saveYearlyGoals(){
+  persist("yearlyGoals");
+}
+function commitYearlyMotto(){
+  if(typeof YearlyGoals==="undefined") return;
+  const ta = document.getElementById("ygMotto");
+  if(!ta) return;
+  const year = goalYearKey();
+  const prev = YearlyGoals.entryFor(state.yearlyGoals, year).motto;
+  if(ta.value.trim() === prev) return;
+  state.yearlyGoals = YearlyGoals.applyMotto(state.yearlyGoals, year, ta.value, Date.now());
+  saveYearlyGoals();
+}
+function renderYearlyGoalsCard(){
+  hydrateYearlyGoalsLocal();
+  const year = goalYearKey();
+  ui.goalYear = Number(year);
+  const entry = (typeof YearlyGoals!=="undefined")
+    ? YearlyGoals.entryFor(state.yearlyGoals, year)
+    : { motto:"", items:[], updatedAt:0 };
+  const prog = (typeof YearlyGoals!=="undefined")
+    ? YearlyGoals.progress(state.yearlyGoals, year)
+    : { done:0, total:0, percent:0 };
+  const thisYear = (typeof YearlyGoals!=="undefined") ? YearlyGoals.currentYear(TODAY) : String(TODAY.getFullYear());
+  const atMin = typeof YearlyGoals!=="undefined" && Number(year) <= YearlyGoals.YEAR_MIN;
+  const atMax = typeof YearlyGoals!=="undefined" && Number(year) >= YearlyGoals.YEAR_MAX;
+  const itemsHtml = entry.items.length ? `<ul class="yg-list">${entry.items.map(item=>{
+    const editing = ui.ygEditId === item.id;
+    const body = editing
+      ? `<input class="yg-edit" id="ygEditInput" maxlength="200" value="${escapeAttr(item.text)}" aria-label="목표 내용 수정">`
+      : `<button type="button" class="yg-text${item.done?" done":""}" data-yg-edit="${escapeAttr(item.id)}" data-memo-text>${escapeHtml(item.text)}</button>`;
+    return `<li class="yg-item" data-yg-id="${escapeAttr(item.id)}">
+      <button type="button" class="yg-check${item.done?" on":""}" data-yg-toggle="${escapeAttr(item.id)}" aria-pressed="${item.done?"true":"false"}" title="${item.done?"달성 취소":"달성 완료"}">${item.done?"✓":""}</button>
+      ${body}
+      <button type="button" class="yg-del" data-yg-del="${escapeAttr(item.id)}">삭제</button>
+    </li>`;
+  }).join("")}</ul>` : `<div class="empty yg-empty">아직 적은 목표가 없어요. 아래에 올해 이루고 싶은 일을 적어 보세요.</div>`;
+  return `
+  <div class="card yg-card" id="yearlyGoalsCard">
+    <div class="yg-head">
+      <div>
+        <div class="section-title">🎯 1년 목표</div>
+        <p class="section-desc">그해의 방향과 구체적인 목표를 적어 두고, 이룰 때마다 체크해 보세요. 연말에는 다음 해 목표도 미리 적을 수 있어요.</p>
+      </div>
+      <div class="yg-nav">
+        <button type="button" class="icon-btn" id="ygPrevYear" ${atMin?"disabled":""} aria-label="이전 연도">‹</button>
+        <div class="yg-year" id="ygYearLabel">${escapeHtml(year)}년</div>
+        <button type="button" class="icon-btn" id="ygNextYear" ${atMax?"disabled":""} aria-label="다음 연도">›</button>
+        ${year!==thisYear?`<button type="button" class="btn outline small" id="ygThisYear">올해</button>`:""}
+      </div>
+    </div>
+    <div class="yg-progress" id="ygProgress">
+      <b>완료 ${prog.done} / ${prog.total}</b>
+      <span>${prog.total ? prog.percent + "%" : "목표를 추가해 보세요"}</span>
+    </div>
+    ${prog.total?`<div class="day-progress-bg"><div class="day-progress-fill" id="ygProgressFill" style="width:${prog.percent}%"></div></div>`:""}
+    <div class="field yg-motto">
+      <label for="ygMotto">올해의 방향 · 다짐</label>
+      <textarea id="ygMotto" maxlength="500" placeholder="예: 말씀과 기도로 하루를 여는 한 해">${escapeHtml(entry.motto)}</textarea>
+    </div>
+    ${itemsHtml}
+    <div class="yg-add">
+      <input type="text" id="ygNewItem" maxlength="200" placeholder="목표를 적어 주세요" enterkeyhint="done" autocomplete="off">
+      <button type="button" class="btn gold" id="ygAddItem">추가</button>
+    </div>
+  </div>`;
+}
+function bindYearlyGoals(){
+  if(typeof YearlyGoals==="undefined") return;
+  const year = goalYearKey();
+  const prev = document.getElementById("ygPrevYear");
+  const next = document.getElementById("ygNextYear");
+  const thisBtn = document.getElementById("ygThisYear");
+  if(prev) prev.addEventListener("click",()=>{
+    commitYearlyMotto();
+    ui.goalYear = Number(YearlyGoals.shiftYear(year, -1));
+    ui.ygEditId = null;
+    renderAll();
+  });
+  if(next) next.addEventListener("click",()=>{
+    commitYearlyMotto();
+    ui.goalYear = Number(YearlyGoals.shiftYear(year, 1));
+    ui.ygEditId = null;
+    renderAll();
+  });
+  if(thisBtn) thisBtn.addEventListener("click",()=>{
+    commitYearlyMotto();
+    ui.goalYear = Number(YearlyGoals.currentYear(TODAY));
+    ui.ygEditId = null;
+    renderAll();
+  });
+  const motto = document.getElementById("ygMotto");
+  if(motto) motto.addEventListener("blur", ()=> commitYearlyMotto());
+  const addBtn = document.getElementById("ygAddItem");
+  const addInput = document.getElementById("ygNewItem");
+  const addGoal = ()=>{
+    if(!addInput) return;
+    const text = addInput.value;
+    if(!YearlyGoals.progress(state.yearlyGoals, year).total && !text.trim()){
+      showToast("목표를 입력해 주세요.");
+      return;
+    }
+    if(!text.trim()){ showToast("목표를 입력해 주세요."); return; }
+    if(YearlyGoals.entryFor(state.yearlyGoals, year).items.length >= YearlyGoals.MAX_ITEMS){
+      showToast("한 해에 목표는 40개까지 적을 수 있어요.");
+      return;
+    }
+    commitYearlyMotto();
+    state.yearlyGoals = YearlyGoals.addItem(state.yearlyGoals, year, text, Date.now());
+    saveYearlyGoals();
+    ui.ygEditId = null;
+    renderAll();
+    const again = document.getElementById("ygNewItem");
+    if(again) again.focus();
+  };
+  if(addBtn) addBtn.addEventListener("click", addGoal);
+  if(addInput) addInput.addEventListener("keydown",(e)=>{
+    if(e.key==="Enter"){ e.preventDefault(); addGoal(); }
+  });
+  document.querySelectorAll("[data-yg-toggle]").forEach(btn=>{
+    btn.addEventListener("click",()=>{
+      commitYearlyMotto();
+      state.yearlyGoals = YearlyGoals.toggleItem(state.yearlyGoals, year, btn.getAttribute("data-yg-toggle"), Date.now());
+      saveYearlyGoals();
+      ui.ygEditId = null;
+      renderAll();
+    });
+  });
+  document.querySelectorAll("[data-yg-del]").forEach(btn=>{
+    btn.addEventListener("click",()=>{
+      commitYearlyMotto();
+      state.yearlyGoals = YearlyGoals.removeItem(state.yearlyGoals, year, btn.getAttribute("data-yg-del"), Date.now());
+      saveYearlyGoals();
+      ui.ygEditId = null;
+      renderAll();
+    });
+  });
+  document.querySelectorAll("[data-yg-edit]").forEach(btn=>{
+    btn.addEventListener("click",()=>{
+      commitYearlyMotto();
+      ui.ygEditId = btn.getAttribute("data-yg-edit");
+      renderAll();
+      const input = document.getElementById("ygEditInput");
+      if(input){ input.focus(); input.select(); }
+    });
+  });
+  const edit = document.getElementById("ygEditInput");
+  if(edit){
+    const finish = ()=>{
+      const id = ui.ygEditId;
+      ui.ygEditId = null;
+      if(!id) return;
+      const prevText = (YearlyGoals.entryFor(state.yearlyGoals, year).items.find(it=>it.id===id) || {}).text || "";
+      if(edit.value.trim() === prevText){ renderAll(); return; }
+      state.yearlyGoals = YearlyGoals.updateItem(state.yearlyGoals, year, id, edit.value, Date.now());
+      saveYearlyGoals();
+      renderAll();
+    };
+    edit.addEventListener("blur", finish);
+    edit.addEventListener("keydown",(e)=>{
+      if(e.key==="Enter"){ e.preventDefault(); edit.blur(); }
+      if(e.key==="Escape"){ ui.ygEditId = null; renderAll(); }
+    });
+  }
+}
 function renderHome(){
   const totalDays = totalBibleChapters();
   const doneDays = Object.values(state.readingProgress).filter(Boolean).length;
@@ -1962,6 +2254,8 @@ function renderHome(){
     <button class="btn ghost small" id="goBadges" style="margin-top:12px;border-color:rgba(255,255,255,0.3);color:#F3EDDC;">배지·포인트 전체 보기</button>
   </div>
 
+  ${renderYearlyGoalsCard()}
+
   <div class="grid grid-2" style="margin-top:18px;">
     <div class="card">
       <div class="section-title">✍️ 오늘의 묵상 바로가기</div>
@@ -1992,6 +2286,7 @@ function renderHome(){
   </div>`;
 }
 function bindHome(){
+  bindYearlyGoals();
   const el = document.getElementById("homeFlip");
   if(el) el.addEventListener("click",()=>el.classList.toggle("flipped"));
   const sh = document.getElementById("shuffleQuote");
@@ -6781,6 +7076,7 @@ function resetSession(){
   dataLoaded = false;
   pendingMarkSync = { highlights:false, reading:false };
   pendingMemoSync = false;
+  pendingYearlyGoalsSync = false;
   state = defaultState();
   if(typeof isolateVerseVoice==="function") isolateVerseVoice();
   else if(recognition){ try{ recognition.onend=null; recognition.abort(); }catch(e){} recognition = null; }
@@ -6818,6 +7114,7 @@ async function startSession(){
   migrateJournalIfNeeded();
   flushMarkSync();
   flushMemoSync();
+  flushYearlyGoalsSync();
   loadAdminQuotes().then(()=>{ if(dataLoaded && (ui.tab==="home"||ui.tab==="quotes")) renderAll(); });
   if(typeof PepnoteSync!=="undefined"){
     PepnoteSync.baseline();
