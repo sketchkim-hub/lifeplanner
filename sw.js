@@ -1,4 +1,4 @@
-const CACHE_NAME = "deungbul-cache-v24";
+const CACHE_NAME = "deungbul-cache-v25";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ const APP_SHELL = [
   "./calendar-holidays-data.js",
   "./calendar-holidays.js",
   "./calendar-memo.js",
+  "./yearly-goals.js",
   "./pepnote-sync.js",
   "./pepnote-panel.js",
   "./memo-select.js",
