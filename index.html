@@ -1134,6 +1134,60 @@ body.pv-open{overflow:hidden;}
 .pv-nav.prev{left:0;border-radius:0 10px 10px 0;}
 .pv-nav.next{right:0;border-radius:10px 0 0 10px;}
 .pv-hint{text-align:center;font-size:11px;opacity:.6;padding:6px 10px calc(8px + env(safe-area-inset-bottom));}
+
+/* ---------- 성경 본문에서 묵상노트 기록 ---------- */
+.bible-med-btn{white-space:nowrap;}
+.bible-med-panel{
+  position:fixed;z-index:74;background:var(--paper);color:var(--ink);
+  border:1px solid var(--line);box-shadow:0 12px 40px rgba(0,0,0,0.22);
+  display:flex;flex-direction:column;min-width:0;
+}
+.bible-med-panel[hidden]{display:none !important;}
+.bible-med-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:12px 14px;border-bottom:1px solid var(--line);flex:none;
+}
+.bible-med-head h3{margin:0;font-size:16px;color:var(--navy);}
+.bible-med-head-actions{display:flex;align-items:center;gap:6px;flex:none;}
+.bible-med-body{padding:12px 14px 16px;overflow:auto;flex:1 1 auto;min-height:0;}
+.bible-med-quote{
+  margin:0 0 12px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;
+  background:var(--card);font-family:'Noto Serif KR',serif;font-size:13.5px;line-height:1.7;
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.bible-med-quote[hidden]{display:none !important;}
+.bible-med-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;}
+.bible-med-actions .btn{min-height:44px;}
+.toast.toast-action{
+  display:flex;align-items:center;gap:10px;pointer-events:auto;border-radius:16px;
+  max-width:min(520px, calc(100% - 24px));
+}
+.toast-action-btn{
+  border:1px solid rgba(255,255,255,0.35);background:transparent;color:inherit;
+  border-radius:999px;padding:6px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;
+}
+@media (min-width:900px){
+  .bible-med-panel:not([hidden]){
+    top:0;right:0;bottom:0;width:min(420px,42vw);border-radius:0;border-right:none;border-top:none;border-bottom:none;
+  }
+  body.bible-med-open #modalBackdrop.open{padding-right:min(436px, calc(42vw + 16px));}
+  body.bible-med-open #modalBody{max-width:min(640px,100%);max-height:96vh;}
+  .bible-med-collapse{display:none;}
+}
+@media (max-width:899px){
+  .bible-med-panel:not([hidden]){
+    left:0;right:0;bottom:0;max-height:min(46vh, 480px);
+    border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom, 0px);
+  }
+  .bible-med-panel.collapsed:not([hidden]){max-height:none;}
+  .bible-med-panel.collapsed .bible-med-body{display:none;}
+  body.bible-med-open:not(.bible-med-collapsed) #modalBody{padding-bottom:min(48vh, 496px);}
+  body.bible-med-collapsed #modalBody{padding-bottom:76px;}
+  body.bible-med-open:not(.bible-med-collapsed) .bible-copy-bar{
+    bottom:calc(min(46vh, 480px) + 10px);
+  }
+  body.bible-med-collapsed .bible-copy-bar{bottom:calc(76px + env(safe-area-inset-bottom, 0px));}
+}
 </style>
 </head>
 <body>
@@ -1200,12 +1254,14 @@ body.pv-open{overflow:hidden;}
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" id="modalBody"></div>
 </div>
+<aside class="bible-med-panel" id="bibleMedPanel" hidden aria-label="묵상노트 기록"></aside>
 <div class="toast" id="toast"></div>
 
 <script src="tts-speech.js"></script>
 <script src="bible-search.js"></script>
 <script src="bible-marks.js"></script>
 <script src="bible-copy.js"></script>
+<script src="bible-meditation.js"></script>
 <script src="bible-nav.js"></script>
 <script src="calendar-holidays-data.js"></script>
 <script src="calendar-holidays.js"></script>
@@ -1482,6 +1538,7 @@ async function loadAllFromFirestore(){
     cacheMarksLocal();
     cacheMemosLocal();
     cacheYearlyGoalsLocal();
+    cacheJournalLocal();
     return true;
   }catch(e){
     state = defaultState();
@@ -1600,7 +1657,23 @@ function adoptMarks(remote){
     uploadHighlights: highlights.upload
   };
 }
+function journalOwnerId(){
+  return currentUser && currentUser.uid ? currentUser.uid : (typeof BibleMeditation!=="undefined" ? BibleMeditation.GUEST_ID : "guest");
+}
+function cacheJournalLocal(){
+  if(typeof BibleMeditation==="undefined") return;
+  try{ BibleMeditation.writeJournal(localStorage, journalOwnerId(), state.journal); }catch(e){}
+}
+function hydrateJournalLocal(){
+  if(typeof BibleMeditation==="undefined" || currentUser) return;
+  if(state.journal && state.journal.length) return;
+  try{
+    const local = BibleMeditation.readJournal(localStorage, BibleMeditation.GUEST_ID);
+    if(Array.isArray(local) && local.length) state.journal = local;
+  }catch(e){}
+}
 async function persist(prop){
+  if(prop==="journal") cacheJournalLocal();
   if(prop==="dayMemos" || prop==="yearlyGoals"){
     if(prop==="dayMemos"){
       state.dayMemosSavedAt = Date.now();
@@ -1767,11 +1840,28 @@ async function deleteAccountAndData(){
   }
 }
 
-function showToast(msg){
+function showToast(msg, action){
   const t = document.getElementById("toast");
-  t.textContent = msg; t.classList.add("show");
+  t.classList.remove("toast-action");
+  t.replaceChildren();
+  const text = document.createElement("span");
+  text.textContent = msg;
+  t.appendChild(text);
+  if(action && action.label && typeof action.onClick==="function"){
+    t.classList.add("toast-action");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "toast-action-btn";
+    btn.textContent = action.label;
+    btn.addEventListener("click", ()=>{
+      t.classList.remove("show");
+      action.onClick();
+    });
+    t.appendChild(btn);
+  }
+  t.classList.add("show");
   clearTimeout(showToast._tm);
-  showToast._tm = setTimeout(()=>t.classList.remove("show"), 2200);
+  showToast._tm = setTimeout(()=>t.classList.remove("show"), action ? 4200 : 2200);
 }
 /* =========================================================
    게이미피케이션 — 포인트 & 배지
@@ -2308,7 +2398,7 @@ function renderBible(){
   return `
   <div class="card">
     <div class="section-title">📖 성경 본문</div>
-    <p class="section-desc">책을 고른 뒤 장을 눌러 읽어요. 단어나 구절은 아래 본문 검색에서 찾아요. 구절을 탭해 여러 구절을 골라 복사할 수 있고, 길게 누르면 형광펜을 칠할 수 있어요. 읽음 표시는 성경읽기표와 함께 저장되고, 장마다 개인 메모를 남겨 둘 수 있어요.</p>
+    <p class="section-desc">책을 고른 뒤 장을 눌러 읽어요. 단어나 구절은 아래 본문 검색에서 찾아요. 구절을 탭해 여러 구절을 골라 복사할 수 있고, 길게 누르면 형광펜을 칠할 수 있어요. 본문을 보면서 묵상노트 기록하기로 바로 묵상을 남길 수 있어요. 읽음 표시는 성경읽기표와 함께 저장되고, 장마다 개인 메모를 남겨 둘 수 있어요.</p>
     <div class="notice">${escapeHtml(BIBLE_ATTRIBUTION)}</div>
     <div class="book-select-box">
       <label for="bibleBookSelect">📚 어느 책을 읽으시겠어요?</label>
@@ -2805,6 +2895,7 @@ function paintChapter(bookName, chapterNum, focusVerse){
       <button class="btn outline small" type="button" id="nextCh" data-chapternav="1" ${nextDest?"":"disabled"}>다음 장 →</button>
       <button class="btn sage small" type="button" id="ttsBtn" ${canRead?"":"disabled"}>🔊 읽어주기</button>
       <button class="btn outline small" type="button" id="ttsStopBtn" hidden>중지</button>
+      <button class="btn gold small bible-med-btn" type="button" id="bibleMedBtn">묵상노트 기록하기</button>
       <label class="ch-read-check" style="margin-left:auto;"><input type="checkbox" data-viewread="1" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}" ${isRead?"checked":""}> 이 장 읽음</label>
     </div>
     <div class="speed-row">
@@ -2829,6 +2920,9 @@ function paintChapter(bookName, chapterNum, focusVerse){
         <textarea id="bibleNote" data-book="${escapeAttr(bookName)}" data-ch="${chapterNum}" placeholder="이 장에 남길 메모를 적어 주세요. 성경 본문과는 따로 저장돼요.">${escapeHtml(note)}</textarea>
       </div>
       <button class="btn gold small" type="button" id="saveNoteBtn">메모 저장</button>
+    </div>
+    <div class="bible-med-end" style="margin-top:12px;">
+      <button class="btn gold bible-med-btn" type="button" id="bibleMedBtnEnd">묵상노트 기록하기</button>
     </div>`;
   document.getElementById("modalClose").addEventListener("click",()=>{ stopTTS(); requestCloseModal(); });
   document.querySelectorAll("#modalBody [data-chapternav]").forEach(btn=>{
@@ -2860,6 +2954,8 @@ function paintChapter(bookName, chapterNum, focusVerse){
     showToast(changed ? "메모를 저장했어요." : "저장할 변경이 없어요.");
   });
   armFormModal("bibleNote", key);
+  bindBibleMeditationButtons(bookName, chapterNum);
+  syncBibleMeditationOnChapter(bookName, chapterNum);
   focusBibleVerse(focusVerse);
 }
 function focusBibleVerse(focusVerse){
@@ -3010,11 +3106,13 @@ function ensureBibleCopyBar(){
     <div class="bible-copy-bar-actions">
       <button type="button" class="btn outline" id="bibleCopyClearBtn">선택 해제</button>
       <button type="button" class="btn gold" id="bibleCopyBtn">복사</button>
+      <button type="button" class="btn outline" id="bibleCopyMedBtn">묵상노트 기록하기</button>
     </div>`;
   bar.addEventListener("pointerdown", (ev)=> ev.stopPropagation());
   document.body.appendChild(bar);
   document.getElementById("bibleCopyClearBtn").addEventListener("click", ()=> clearVerseCopySelection());
   document.getElementById("bibleCopyBtn").addEventListener("click", ()=> copySelectedVerses());
+  document.getElementById("bibleCopyMedBtn").addEventListener("click", ()=> openBibleMeditationPanel({ fromSelection:true }));
   return bar;
 }
 function paintVerseCopyUi(){
@@ -3171,6 +3269,7 @@ function installVerseLongPress(){
 }
 async function openChapterViewModal(bookName, chapterNum, focusVerse){
   if(isFormDirty() && !confirm("저장하지 않은 메모가 있어요. 저장하지 않고 다른 장을 열까요?")) return false;
+  if(bibleMeditationPanelOpen()) saveBibleMeditationDraft({ open:true });
   const seq = ++chapterViewSeq;
   stopTTS();
   cancelVerseGesture();
@@ -5312,6 +5411,308 @@ function closePassageViewer(){
   document.body.classList.remove("pv-open");
   passageViewer = null;
 }
+/* ---------- 성경 본문을 보면서 묵상노트 기록 ---------- */
+let bibleMedDraftTimer = null;
+let bibleMedPhotos = {kept:[], pending:[], removed:[]};
+let bibleMedBusy = 0;
+let bibleMedEntryId = null;
+function bibleMedUid(){
+  return journalOwnerId();
+}
+function currentChapterContext(){
+  const root = document.querySelector("#modalBody .reader-verses");
+  if(!root) return null;
+  return { book: root.dataset.book || "", chapter: Number(root.dataset.ch) || 0 };
+}
+function selectedMeditationVerses(book, chapter){
+  const nums = selectedCopyVerses();
+  if(!nums.length) return [];
+  if(verseCopySel.book !== book || Number(verseCopySel.chapter) !== Number(chapter)) return [];
+  return nums;
+}
+function meditationPresetFor(book, chapter){
+  const verses = selectedMeditationVerses(book, chapter);
+  const formatRef = typeof BibleCopy!=="undefined" ? BibleCopy.formatRef : null;
+  const preset = typeof BibleMeditation!=="undefined"
+    ? BibleMeditation.passagePreset(book, chapter, verses, formatRef)
+    : { qt: `${book} ${chapter}장`, verse: verses.length ? `${book} ${chapter}장` : "", selected: !!verses.length };
+  const items = verses.map(verse=>{
+    const el = document.querySelector(`#modalBody .verse[data-verse="${verse}"]`);
+    return { verse, text: verseCopyText(book, chapter, verse, el) };
+  });
+  const quote = typeof BibleMeditation!=="undefined" ? BibleMeditation.quoteLines(book, chapter, items) : "";
+  return { preset, quote, verses };
+}
+function readBibleMeditationForm(){
+  const panel = document.getElementById("bibleMedPanel");
+  if(!panel || panel.hidden) return null;
+  const val = (id)=> {
+    const el = document.getElementById(id);
+    return el ? el.value : "";
+  };
+  return {
+    date: val("bm_date"),
+    qt: val("bm_qt"),
+    verse: val("bm_verse"),
+    grace: val("bm_grace"),
+    application: val("bm_app"),
+    prayer: val("bm_prayer")
+  };
+}
+function loadBibleMeditationDraft(){
+  if(typeof BibleMeditation==="undefined"){
+    return { date:"", qt:"", verse:"", grace:"", application:"", prayer:"", autoQt:"", autoVerse:"", quote:"", book:"", chapter:0, open:false, collapsed:false, t:0 };
+  }
+  return BibleMeditation.readDraft(localStorage, bibleMedUid()) || BibleMeditation.emptyDraft();
+}
+function saveBibleMeditationDraft(extra){
+  if(typeof BibleMeditation==="undefined") return;
+  const panel = document.getElementById("bibleMedPanel");
+  const prev = loadBibleMeditationDraft();
+  const form = readBibleMeditationForm() || {};
+  const next = BibleMeditation.normalizeDraft({
+    ...prev,
+    ...form,
+    ...(extra||{}),
+    open: extra && "open" in extra ? extra.open : !(panel && panel.hidden),
+    collapsed: extra && "collapsed" in extra ? extra.collapsed : !!(panel && panel.classList.contains("collapsed"))
+  });
+  BibleMeditation.writeDraft(localStorage, bibleMedUid(), next);
+}
+function scheduleBibleMeditationDraft(){
+  clearTimeout(bibleMedDraftTimer);
+  bibleMedDraftTimer = setTimeout(()=> saveBibleMeditationDraft(), 400);
+}
+function bibleMeditationPanelOpen(){
+  const panel = document.getElementById("bibleMedPanel");
+  return !!(panel && !panel.hidden);
+}
+function setBibleMeditationChrome(open, collapsed){
+  document.body.classList.toggle("bible-med-open", !!open);
+  document.body.classList.toggle("bible-med-collapsed", !!open && !!collapsed);
+  const modal = document.getElementById("modalBody");
+  if(modal) modal.classList.toggle("bible-med-open", !!open);
+}
+function hideBibleMeditationPanel(keepDraft){
+  const panel = document.getElementById("bibleMedPanel");
+  if(keepDraft && bibleMeditationPanelOpen()) saveBibleMeditationDraft({ open:false });
+  if(panel){
+    panel.hidden = true;
+    panel.classList.remove("collapsed");
+    panel.innerHTML = "";
+  }
+  setBibleMeditationChrome(false, false);
+  bibleMedPhotos = {kept:[], pending:[], removed:[]};
+  bibleMedBusy = 0;
+  bibleMedEntryId = null;
+}
+function bindBibleMeditationButtons(bookName, chapterNum){
+  ["bibleMedBtn","bibleMedBtnEnd"].forEach(id=>{
+    const btn = document.getElementById(id);
+    if(btn) btn.addEventListener("click", ()=> openBibleMeditationPanel({ book:bookName, chapter:chapterNum }));
+  });
+}
+function syncBibleMeditationOnChapter(bookName, chapterNum){
+  const draft = loadBibleMeditationDraft();
+  if(!bibleMeditationPanelOpen() && !draft.open) return;
+  const ctx = meditationPresetFor(bookName, chapterNum);
+  if(typeof BibleMeditation!=="undefined"){
+    const next = BibleMeditation.applyAutoPassage(draft, ctx.preset, ctx.quote);
+    next.book = bookName;
+    next.chapter = chapterNum;
+    next.date = next.date || dstr(TODAY);
+    next.open = true;
+    BibleMeditation.writeDraft(localStorage, bibleMedUid(), next);
+  }
+  if(bibleMeditationPanelOpen() || draft.open) openBibleMeditationPanel({ book:bookName, chapter:chapterNum, restore:true });
+}
+function renderBibleMeditationPhotos(){
+  const box = document.getElementById("bm_passages");
+  if(!box) return;
+  const all = [...bibleMedPhotos.kept.map(p=>({kind:"kept", id:p.id})), ...bibleMedPhotos.pending.map(p=>({kind:"pending", id:p.tmp, src:p.thumb}))];
+  box.innerHTML = all.map((p,i)=>`<div class="pe-item"><button type="button" class="pthumb" data-bmview="${i}">${p.src?`<img src="${p.src}" alt="본문 사진 ${i+1}">`:`<img data-pthumb="${escapeAttr(p.id)}" alt="본문 사진 ${i+1}">`}</button><button type="button" class="pe-del" data-bmdel="${p.kind}:${escapeAttr(p.id)}" aria-label="사진 ${i+1} 빼기">✕</button></div>`).join("")
+    + (bibleMedBusy ? `<div class="pe-item pe-busy">줄이는 중…</div>` : "");
+  const add = document.getElementById("bm_passageAdd");
+  const file = document.getElementById("bm_passageFile");
+  const full = all.length + bibleMedBusy >= PASSAGE_MAX;
+  if(add) add.classList.toggle("disabled", full);
+  if(file) file.disabled = full;
+  hydratePassageThumbs(box);
+  box.querySelectorAll("[data-bmdel]").forEach(b=>b.addEventListener("click",()=>{
+    const [kind, id] = b.dataset.bmdel.split(/:(.*)/s);
+    if(kind==="kept"){ bibleMedPhotos.kept = bibleMedPhotos.kept.filter(p=>p.id!==id); bibleMedPhotos.removed.push(id); }
+    else bibleMedPhotos.pending = bibleMedPhotos.pending.filter(p=>p.tmp!==id);
+    renderBibleMeditationPhotos();
+    scheduleBibleMeditationDraft();
+  }));
+}
+function paintBibleMeditationPanel(draft){
+  const panel = document.getElementById("bibleMedPanel");
+  if(!panel) return;
+  const collapsed = !!draft.collapsed && !(typeof BibleMeditation!=="undefined" && BibleMeditation.isDesktopWidth(window.innerWidth));
+  panel.hidden = false;
+  panel.classList.toggle("collapsed", collapsed);
+  panel.innerHTML = `
+    <div class="bible-med-head">
+      <h3>📝 묵상노트 기록하기</h3>
+      <div class="bible-med-head-actions">
+        <button type="button" class="btn outline small bible-med-collapse" id="bmCollapse">${collapsed?"펼치기":"접기"}</button>
+        <button type="button" class="close-x" id="bmClose" aria-label="묵상노트 닫기">✕</button>
+      </div>
+    </div>
+    <div class="bible-med-body">
+      <p class="section-desc" style="margin-bottom:10px;">본문을 보면서 기록해요. 저장하면 묵상노트에 바로 이어져요.</p>
+      <div class="bible-med-quote" id="bmQuote" ${draft.quote?"":"hidden"}>${escapeHtml(draft.quote||"")}</div>
+      <div class="field"><label for="bm_date">날짜</label><input type="date" id="bm_date" value="${escapeAttr(draft.date||dstr(TODAY))}"></div>
+      <div class="field"><label for="bm_qt">QT 본문</label><input type="text" id="bm_qt" value="${escapeAttr(draft.qt)}" placeholder="예: 디모데전서 4장"></div>
+      <div class="field"><label for="bm_verse">오늘의 암송구절</label><input type="text" id="bm_verse" value="${escapeAttr(draft.verse)}" placeholder="예: 딤전 4:8"></div>
+      <div class="field">
+        <div class="field-label-row"><label>📖 본문 사진 <span style="font-weight:400;color:var(--ink-soft);">(최대 ${PASSAGE_MAX}장)</span></label></div>
+        <div class="passage-edit" id="bm_passages"></div>
+        <label class="btn outline small passage-add" id="bm_passageAdd">📖 본문 사진 추가<input type="file" accept="image/*" id="bm_passageFile" multiple hidden></label>
+        <div class="passage-hint">경건의시간 본문 페이지를 카메라로 찍거나 갤러리에서 골라요. 자동으로 줄여서 저장돼요.</div>
+      </div>
+      <div class="field">
+        <div class="field-label-row"><label for="bm_grace">오늘 받은 은혜 (이해, 발견)</label><button type="button" class="mic-btn" data-mic="bm_grace">🎙️ 음성 입력</button></div>
+        <textarea id="bm_grace" placeholder="말씀과 삶 가운데 받은 은혜" style="min-height:110px;">${escapeHtml(draft.grace||"")}</textarea>
+      </div>
+      <div class="field">
+        <div class="field-label-row"><label for="bm_app">삶의 적용</label><button type="button" class="mic-btn" data-mic="bm_app">🎙️ 음성 입력</button></div>
+        <textarea id="bm_app" placeholder="오늘 실천할 적용점" style="min-height:110px;">${escapeHtml(draft.application||"")}</textarea>
+      </div>
+      <div class="field">
+        <div class="field-label-row"><label for="bm_prayer">기도제목</label><button type="button" class="mic-btn" data-mic="bm_prayer">🎙️ 음성 입력</button></div>
+        <textarea id="bm_prayer" placeholder="오늘의 기도제목 (저장하면 기도노트에도 자동으로 추가돼요)">${escapeHtml(draft.prayer||"")}</textarea>
+      </div>
+      <div class="bible-med-actions">
+        <button class="btn gold" type="button" id="bmSave">저장하기</button>
+      </div>
+    </div>`;
+  setBibleMeditationChrome(true, collapsed);
+  document.getElementById("bmClose").addEventListener("click", ()=>{
+    saveBibleMeditationDraft({ open:false });
+    hideBibleMeditationPanel(false);
+  });
+  const collapseBtn = document.getElementById("bmCollapse");
+  if(collapseBtn) collapseBtn.addEventListener("click", ()=>{
+    const next = !panel.classList.contains("collapsed");
+    panel.classList.toggle("collapsed", next);
+    collapseBtn.textContent = next ? "펼치기" : "접기";
+    setBibleMeditationChrome(true, next);
+    saveBibleMeditationDraft({ collapsed: next, open:true });
+  });
+  panel.querySelectorAll("[data-mic]").forEach(b=>b.addEventListener("click",()=>startFieldVoiceInput(b, b.dataset.mic)));
+  panel.querySelectorAll("input, textarea").forEach(el=>{
+    el.addEventListener("input", scheduleBibleMeditationDraft);
+    el.addEventListener("change", scheduleBibleMeditationDraft);
+  });
+  renderBibleMeditationPhotos();
+  const file = document.getElementById("bm_passageFile");
+  if(file) file.addEventListener("change", async (ev)=>{
+    const input = ev.target;
+    const files = [...input.files];
+    input.value = "";
+    const room = PASSAGE_MAX - bibleMedPhotos.kept.length - bibleMedPhotos.pending.length - bibleMedBusy;
+    if(files.length > room) showToast(`본문 사진은 한 기록에 ${PASSAGE_MAX}장까지 올릴 수 있어요.`);
+    for(const f of files.slice(0, Math.max(0, room))){
+      bibleMedBusy++; renderBibleMeditationPhotos();
+      try{
+        const c = await compressPassageFile(f);
+        bibleMedPhotos.pending.push({tmp: "tmp_"+uid(), ...c});
+      }catch(e){ showToast(passageErrorMessage(e)); }
+      bibleMedBusy--; renderBibleMeditationPhotos();
+    }
+  });
+  document.getElementById("bmSave").addEventListener("click", ()=> saveBibleMeditation());
+}
+function openBibleMeditationPanel(opts){
+  const options = opts || {};
+  const ctx = currentChapterContext() || { book: options.book || ui.bibleBook, chapter: options.chapter || 1 };
+  const book = options.book || ctx.book;
+  const chapter = Number(options.chapter || ctx.chapter) || 1;
+  if(!book || !chapter){ showToast("먼저 성경 본문에서 장을 열어 주세요."); return; }
+  if(!document.getElementById("modalBackdrop").classList.contains("open")){
+    showToast("먼저 성경 본문에서 장을 열어 주세요.");
+    return;
+  }
+  const filled = meditationPresetFor(book, chapter);
+  let draft = loadBibleMeditationDraft();
+  if(typeof BibleMeditation!=="undefined"){
+    draft = BibleMeditation.applyAutoPassage(draft, filled.preset, filled.quote);
+  } else {
+    if(!draft.qt) draft.qt = filled.preset.qt;
+    if(!draft.verse) draft.verse = filled.preset.verse;
+    draft.quote = filled.quote;
+  }
+  draft.book = book;
+  draft.chapter = chapter;
+  draft.date = draft.date || dstr(TODAY);
+  draft.open = true;
+  if(!options.restore) draft.collapsed = false;
+  if(!bibleMedEntryId) bibleMedEntryId = uid();
+  if(typeof BibleMeditation!=="undefined") BibleMeditation.writeDraft(localStorage, bibleMedUid(), draft);
+  paintBibleMeditationPanel(draft);
+  const body = panelBody();
+  if(body) body.scrollTop = 0;
+  const grace = document.getElementById("bm_grace");
+  if(grace && !options.restore){
+    try{ grace.focus({ preventScroll:true }); }
+    catch(e){ grace.focus(); }
+  }
+}
+function panelBody(){
+  const panel = document.getElementById("bibleMedPanel");
+  return panel ? panel.querySelector(".bible-med-body") : null;
+}
+async function saveBibleMeditation(){
+  const form = readBibleMeditationForm();
+  if(!form) return;
+  if(!form.date){ showToast("날짜를 선택해 주세요."); return; }
+  if(bibleMedBusy){ showToast("사진을 줄이는 중이에요. 잠시만 기다려 주세요."); return; }
+  if(!(form.grace||form.application||form.qt||form.verse||form.prayer||bibleMedPhotos.pending.length||bibleMedPhotos.kept.length)){
+    showToast("묵상 내용을 적어 주세요.");
+    return;
+  }
+  const saveBtn = document.getElementById("bmSave");
+  const entry = {
+    id: bibleMedEntryId || uid(),
+    date: form.date,
+    qt: form.qt,
+    verse: form.verse,
+    grace: form.grace,
+    application: form.application,
+    prayer: form.prayer,
+    linkedPrayerId: null
+  };
+  const passages = [...bibleMedPhotos.kept];
+  let failMsg = "";
+  if(bibleMedPhotos.pending.length){
+    if(saveBtn){ saveBtn.disabled = true; saveBtn.textContent = "사진 올리는 중…"; }
+    let fail = null;
+    for(const [i,p] of bibleMedPhotos.pending.entries()){
+      const pid = newPassageId(entry.id, bibleMedPhotos.kept.length + i);
+      try{ await uploadPassage(pid, entry, p); passages.push({id:pid, w:p.w, h:p.h}); }
+      catch(e){ fail = e; }
+    }
+    if(fail) failMsg = passageErrorMessage(fail) + " 글은 저장했어요.";
+  }
+  if(passages.length) entry.passages = passages;
+  const before = snapshotGamify();
+  const idx = state.journal.findIndex(j=>j.id===entry.id);
+  if(idx>=0) state.journal[idx] = entry; else state.journal.push(entry);
+  syncJournalPrayer(entry, form.prayer);
+  persist("journal");
+  if(typeof BibleMeditation!=="undefined") BibleMeditation.clearDraft(localStorage, bibleMedUid());
+  clearVerseCopySelection();
+  hideBibleMeditationPanel(false);
+  if(failMsg) showToast(failMsg);
+  else {
+    announceGamify(before);
+    showToast("묵상노트에 저장했어요.", { label:"묵상노트에서 보기", onClick: ()=> jumpToJournalEntry(entry.id) });
+  }
+  if(bibleMedPhotos.removed.length) deletePassageIds(bibleMedPhotos.removed).catch(()=>showToast("뺀 사진 일부를 지우지 못했어요."));
+}
+
 function jumpToJournalEntry(entryId){
   const e = state.journal.find(j=>j.id===entryId);
   closeModal();
@@ -5418,6 +5819,7 @@ function closeModal(){
   finishForm();
   cancelVerseGesture();
   clearVerseCopySelection();
+  hideBibleMeditationPanel(true);
   document.getElementById("modalBackdrop").classList.remove("open");
 }
 function requestCloseModal(){
@@ -5425,6 +5827,7 @@ function requestCloseModal(){
   cancelVerseGesture();
   leaveFormModal(()=>{
     clearVerseCopySelection();
+    hideBibleMeditationPanel(true);
     document.getElementById("modalBackdrop").classList.remove("open");
   });
 }
@@ -6961,6 +7364,7 @@ function openPepnoteFromCalendar(){
    렌더 오케스트레이션
    ========================================================= */
 function renderAll(){
+  hydrateJournalLocal();
   renderTabbar();
   document.getElementById("todayPill").textContent = fmtDateKor(dstr(TODAY));
   const panels = document.getElementById("panels");

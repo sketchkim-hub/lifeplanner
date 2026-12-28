@@ -1,0 +1,221 @@
+/* 성경 본문을 보면서 묵상노트를 쓸 때 쓰는 본문 표기·임시 저장·기록 캐시.
+   성경 본문 파일은 읽기만 하고, 절 문구는 파일에 있는 그대로 인용합니다.
+   브라우저 스크립트와 Node 테스트가 같은 함수를 씁니다. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.BibleMeditation = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const GUEST_ID = "guest";
+  const JOURNAL_PREFIX = "lp_journal:";
+  const DRAFT_PREFIX = "lp_bible_med:";
+  const DESKTOP_MIN = 900;
+
+  function finitePositive(n) {
+    const x = Number(n);
+    return Number.isInteger(x) && x > 0 ? x : 0;
+  }
+
+  function cleanName(book) {
+    return typeof book === "string" ? book.trim() : "";
+  }
+
+  function cleanText(text) {
+    return typeof text === "string" ? text : "";
+  }
+
+  function ownerId(uid) {
+    const id = typeof uid === "string" ? uid.trim() : "";
+    return id || GUEST_ID;
+  }
+
+  function journalKey(uid) {
+    return JOURNAL_PREFIX + ownerId(uid);
+  }
+
+  function draftKey(uid) {
+    return DRAFT_PREFIX + ownerId(uid);
+  }
+
+  function chapterRef(book, chapter) {
+    const name = cleanName(book);
+    const ch = finitePositive(chapter);
+    if (!name || !ch) return "";
+    return name + " " + ch + "장";
+  }
+
+  function verseRef(book, chapter, verses, formatRef) {
+    const name = cleanName(book);
+    const ch = finitePositive(chapter);
+    if (!name || !ch) return "";
+    if (typeof formatRef === "function") {
+      const ref = formatRef(name, ch, verses);
+      if (ref) return ref;
+    }
+    return chapterRef(name, ch);
+  }
+
+  function passagePreset(book, chapter, verses, formatRef) {
+    const qtChapter = chapterRef(book, chapter);
+    const selected = Array.isArray(verses) ? verses.filter((n) => finitePositive(n)) : [];
+    if (selected.length) {
+      const ref = verseRef(book, chapter, selected, formatRef);
+      return { qt: ref || qtChapter, verse: ref || "", selected: true };
+    }
+    return { qt: qtChapter, verse: "", selected: false };
+  }
+
+  function quoteLines(book, chapter, items) {
+    const name = cleanName(book);
+    const ch = finitePositive(chapter);
+    const rows = [];
+    (Array.isArray(items) ? items : []).forEach((item) => {
+      if (!item || typeof item !== "object") return;
+      const vs = finitePositive(item.verse);
+      const text = cleanText(item.text);
+      if (!vs || !text) return;
+      rows.push({ verse: vs, text: text });
+    });
+    rows.sort((a, b) => a.verse - b.verse);
+    if (!name || !ch || !rows.length) return "";
+    return rows.map((row) => name + " " + ch + ":" + row.verse + " " + row.text).join("\n");
+  }
+
+  function emptyDraft() {
+    return {
+      date: "",
+      qt: "",
+      verse: "",
+      grace: "",
+      application: "",
+      prayer: "",
+      autoQt: "",
+      autoVerse: "",
+      quote: "",
+      book: "",
+      chapter: 0,
+      open: false,
+      collapsed: false,
+      t: 0
+    };
+  }
+
+  function normalizeDraft(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const draft = emptyDraft();
+    draft.date = cleanText(src.date);
+    draft.qt = cleanText(src.qt);
+    draft.verse = cleanText(src.verse);
+    draft.grace = cleanText(src.grace);
+    draft.application = cleanText(src.application);
+    draft.prayer = cleanText(src.prayer);
+    draft.autoQt = cleanText(src.autoQt);
+    draft.autoVerse = cleanText(src.autoVerse);
+    draft.quote = cleanText(src.quote);
+    draft.book = cleanName(src.book);
+    draft.chapter = finitePositive(src.chapter);
+    draft.open = !!src.open;
+    draft.collapsed = !!src.collapsed;
+    draft.t = Number(src.t) || 0;
+    return draft;
+  }
+
+  function applyAutoPassage(draft, preset, quote) {
+    const next = normalizeDraft(draft);
+    const fill = preset && typeof preset === "object" ? preset : { qt: "", verse: "" };
+    const qt = cleanText(fill.qt);
+    const verse = cleanText(fill.verse);
+    if (!next.qt || next.qt === next.autoQt) next.qt = qt;
+    if (!next.verse || next.verse === next.autoVerse) next.verse = verse;
+    next.autoQt = qt;
+    next.autoVerse = verse;
+    if (typeof quote === "string") next.quote = quote;
+    return next;
+  }
+
+  function draftHasContent(draft) {
+    const d = normalizeDraft(draft);
+    return !!(d.grace.trim() || d.application.trim() || d.prayer.trim() || d.quote.trim()
+      || (d.qt && d.qt !== d.autoQt) || (d.verse && d.verse !== d.autoVerse));
+  }
+
+  function readJson(storage, key) {
+    if (!storage || typeof storage.getItem !== "function" || !key) return null;
+    try {
+      return JSON.parse(storage.getItem(key) || "null");
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeJson(storage, key, value) {
+    if (!storage || typeof storage.setItem !== "function" || !key) return false;
+    try {
+      storage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function removeKey(storage, key) {
+    if (!storage || typeof storage.removeItem !== "function" || !key) return;
+    try { storage.removeItem(key); } catch (e) {}
+  }
+
+  function readJournal(storage, uid) {
+    const raw = readJson(storage, journalKey(uid));
+    if (Array.isArray(raw)) return raw;
+    if (raw && Array.isArray(raw.journal)) return raw.journal;
+    return null;
+  }
+
+  function writeJournal(storage, uid, journal) {
+    const list = Array.isArray(journal) ? journal : [];
+    return writeJson(storage, journalKey(uid), { journal: list, savedAt: Date.now() });
+  }
+
+  function readDraft(storage, uid) {
+    const raw = readJson(storage, draftKey(uid));
+    return raw ? normalizeDraft(raw) : null;
+  }
+
+  function writeDraft(storage, uid, draft) {
+    const next = normalizeDraft(draft);
+    next.t = Date.now();
+    return writeJson(storage, draftKey(uid), next);
+  }
+
+  function clearDraft(storage, uid) {
+    removeKey(storage, draftKey(uid));
+  }
+
+  function isDesktopWidth(width) {
+    return Number(width) >= DESKTOP_MIN;
+  }
+
+  return {
+    GUEST_ID,
+    JOURNAL_PREFIX,
+    DRAFT_PREFIX,
+    DESKTOP_MIN,
+    journalKey,
+    draftKey,
+    chapterRef,
+    verseRef,
+    passagePreset,
+    quoteLines,
+    emptyDraft,
+    normalizeDraft,
+    applyAutoPassage,
+    draftHasContent,
+    readJournal,
+    writeJournal,
+    readDraft,
+    writeDraft,
+    clearDraft,
+    isDesktopWidth
+  };
+});

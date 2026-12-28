@@ -1,10 +1,11 @@
-const CACHE_NAME = "deungbul-cache-v25";
+const CACHE_NAME = "deungbul-cache-v26";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./bible-search.js",
   "./bible-marks.js",
   "./bible-copy.js",
+  "./bible-meditation.js",
   "./bible-nav.js",
   "./calendar-holidays-data.js",
   "./calendar-holidays.js",
