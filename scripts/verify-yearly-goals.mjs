@@ -202,7 +202,7 @@ assert.match(html, /YearlyGoals\.pick/);
 assert.match(html, /id="yearlyGoalsCard"/);
 assert.match(html, /id="ygPrevYear"/);
 assert.match(html, /id="ygNextYear"/);
-assert.match(sw, /deungbul-cache-v25/);
+assert.match(sw, /deungbul-cache-v26/);
 assert.match(sw, /\.\/yearly-goals\.js/);
 assert.doesNotMatch(sw, /deungbul-cache-v24/);
 assert.doesNotMatch(html, /innerHTML\s*=\s*[^;\n]*yearlyGoals\[/);
