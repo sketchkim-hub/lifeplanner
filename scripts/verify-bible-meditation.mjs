@@ -96,7 +96,7 @@ assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공
 assert.match(html, /id="bibleCopyBtn"/);
 assert.match(html, /id="prevChEnd"/);
 assert.match(html, /id="bibleSearchInput"/);
-assert.match(sw, /deungbul-cache-v26/);
+assert.match(sw, /deungbul-cache-v27/);
 assert.doesNotMatch(sw, /deungbul-cache-v25/);
 assert.match(sw, /\.\/bible-meditation\.js/);
 
