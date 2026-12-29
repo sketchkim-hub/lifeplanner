@@ -222,12 +222,21 @@ assert.match(html, /이 장 읽음/);
 assert.match(html, /id="hlPop"|hlPop/);
 assert.match(html, /contextmenu/);
 assert.match(html, /지우기/);
-assert.match(sw, /deungbul-cache-v28/);
+assert.match(sw, /deungbul-cache-v29/);
+assert.doesNotMatch(sw, /deungbul-cache-v28/);
+assert.doesNotMatch(sw, /deungbul-cache-v27/);
 assert.doesNotMatch(sw, /deungbul-cache-v13/);
 assert.match(sw, /\.\/bible-marks\.js/);
 assert.match(manifest, /android:name="android\.hardware\.screen\.portrait"\s+android:required="false"/);
 assert.match(manifest, /android:name="android\.hardware\.screen\.landscape"\s+android:required="false"/);
-{ const m = gradle.match(/^\s*versionCode (\d+)/m); assert.ok(m && Number(m[1]) >= 9, "versionCode must be >= 9"); }
-assert.match(gradle, /versionName "1\.\d+\.\d+"/);
+{ const m = gradle.match(/^\s*versionCode (\d+)/m); assert.ok(m && Number(m[1]) === 12, "versionCode must be 12"); }
+assert.match(gradle, /versionName "1\.0\.11"/);
+{
+  const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+  const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8"));
+  assert.equal(pkg.version, "1.0.11");
+  assert.equal(lock.version, "1.0.11");
+  assert.equal(lock.packages[""].version, "1.0.11");
+}
 
 console.log("verify-bible-marks: ok");

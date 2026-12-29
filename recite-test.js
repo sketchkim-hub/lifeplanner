@@ -186,8 +186,182 @@
     return results;
   }
 
+  const SIXTY_PARTS = [
+    { id: "A", group: "A 새로운 삶", title: "A 새로운 삶" },
+    { id: "B", group: "B 그리스도를 전파함", title: "B 그리스도를 전파함" },
+    { id: "C", group: "C 하나님을 의뢰함", title: "C 하나님을 의뢰함" },
+    { id: "D", group: "D 그리스도 제자의 자격", title: "D 그리스도 제자의 자격" },
+    { id: "E", group: "E 그리스도를 닮아 감", title: "E 그리스도를 닮아 감" }
+  ];
+
+  const ONE_EIGHTY_SERIES = [
+    { id: "knowGod", title: "하나님을 알아감", groups: ["예수 그리스도", "성령", "하나님"] },
+    { id: "growLove", title: "사랑 안에서 자라감", groups: ["사랑으로 말함", "사랑으로 대함", "사랑으로 행함"] },
+    { id: "growFaith", title: "믿음 안에서 자라감", groups: ["약속", "말씀", "믿음"] },
+    { id: "walkVictory", title: "승리 안에서 행함", groups: ["승리", "순결", "기도"] },
+    { id: "witnessChrist", title: "그리스도를 증거함", groups: ["전도", "변명", "신자의 위치"] }
+  ];
+
+  const ONE_EIGHTY_GROUPS = ONE_EIGHTY_SERIES.reduce(function (list, series) {
+    return list.concat(series.groups);
+  }, []);
+
+  function uniqueNames(list) {
+    const names = [];
+    (Array.isArray(list) ? list : []).forEach(function (name) {
+      const value = String(name || "").trim();
+      if (value && names.indexOf(value) < 0) names.push(value);
+    });
+    return names;
+  }
+
+  function groupsFromCards(cards) {
+    const names = [];
+    (Array.isArray(cards) ? cards : []).forEach(function (card) {
+      if (card && card.group && names.indexOf(card.group) < 0) names.push(card.group);
+    });
+    return names;
+  }
+
+  function cardsInGroups(cards, groups) {
+    const wanted = uniqueNames(groups);
+    if (!wanted.length) return [];
+    return (Array.isArray(cards) ? cards : []).filter(function (card) {
+      return card && card.group && wanted.indexOf(card.group) >= 0;
+    });
+  }
+
+  function cardsInNumberRange(cards, from, to) {
+    const list = Array.isArray(cards) ? cards : [];
+    const start = Math.max(1, Number(from) || 1);
+    const end = Math.max(start, Number(to) || start);
+    return list.slice(start - 1, end);
+  }
+
+  function partLetter(groupName) {
+    const match = String(groupName || "").match(/^([A-E])\b/);
+    return match ? match[1] : "";
+  }
+
+  function fullyCoveredSeries(groups) {
+    const wanted = uniqueNames(groups);
+    return ONE_EIGHTY_SERIES.filter(function (series) {
+      return series.groups.every(function (name) { return wanted.indexOf(name) >= 0; });
+    });
+  }
+
+  function leftoverGroups(groups) {
+    const covered = {};
+    fullyCoveredSeries(groups).forEach(function (series) {
+      series.groups.forEach(function (name) { covered[name] = true; });
+    });
+    return uniqueNames(groups).filter(function (name) { return !covered[name]; });
+  }
+
+  function describeSelection(catId, selectedGroups, cards, opts) {
+    const list = Array.isArray(cards) ? cards : [];
+    const allGroups = catId === "sixty"
+      ? SIXTY_PARTS.map(function (part) { return part.group; })
+      : (catId === "oneEighty" ? ONE_EIGHTY_GROUPS.slice() : groupsFromCards(list));
+    const mode = opts && opts.mode ? opts.mode : "all";
+    if (mode === "range") {
+      const ranged = cardsInNumberRange(list, opts.from, opts.to);
+      const from = Math.max(1, Number(opts.from) || 1);
+      const to = Math.max(from, Number(opts.to) || from);
+      return {
+        mode: "range",
+        groups: [],
+        cards: ranged,
+        count: ranged.length,
+        label: from + "–" + to + " · " + ranged.length + "구절"
+      };
+    }
+    const picked = uniqueNames(selectedGroups).filter(function (name) {
+      return allGroups.indexOf(name) >= 0 || groupsFromCards(list).indexOf(name) >= 0;
+    });
+    if (mode === "all" || picked.length === allGroups.length) {
+      return {
+        mode: "all",
+        groups: allGroups.slice(),
+        cards: list.slice(),
+        count: list.length,
+        label: "전체 · " + list.length + "구절"
+      };
+    }
+    if (!picked.length) {
+      return {
+        mode: "groups",
+        groups: [],
+        cards: [],
+        count: 0,
+        label: catId === "sixty" ? "파트를 선택해 주세요" : "시리즈를 선택해 주세요"
+      };
+    }
+    const chosen = cardsInGroups(list, picked);
+    let label = "";
+    if (catId === "sixty") {
+      const letters = picked.map(partLetter).filter(Boolean);
+      if (letters.length === 1) label = letters[0] + " 파트 · " + chosen.length + "구절";
+      else label = letters.join("·") + " 파트 · " + chosen.length + "구절";
+    } else if (catId === "oneEighty") {
+      const seriesHits = fullyCoveredSeries(picked);
+      const extras = leftoverGroups(picked);
+      if (seriesHits.length === 1 && !extras.length) {
+        label = seriesHits[0].title + " · " + chosen.length + "구절";
+      } else if (!seriesHits.length && extras.length === 1) {
+        label = extras[0] + " · " + chosen.length + "구절";
+      } else if (seriesHits.length && !extras.length) {
+        label = seriesHits.map(function (series) { return series.title; }).join(" · ") + " · " + chosen.length + "구절";
+      } else {
+        label = "선택 " + chosen.length + "구절";
+      }
+    } else {
+      label = "선택 " + chosen.length + "구절";
+    }
+    return {
+      mode: "groups",
+      groups: picked,
+      cards: chosen,
+      count: chosen.length,
+      label: label
+    };
+  }
+
+  function toggleGroupSelection(currentGroups, groupName, allGroups) {
+    const all = uniqueNames(allGroups);
+    const name = String(groupName || "").trim();
+    let next = uniqueNames(currentGroups);
+    const idx = next.indexOf(name);
+    if (idx >= 0) next.splice(idx, 1);
+    else if (name) next.push(name);
+    next = all.filter(function (item) { return next.indexOf(item) >= 0; });
+    if (next.length === all.length) return { mode: "all", groups: all.slice() };
+    return { mode: "groups", groups: next };
+  }
+
+  function toggleSeriesSelection(currentGroups, seriesId, allGroups) {
+    const series = ONE_EIGHTY_SERIES.find(function (item) { return item.id === seriesId; });
+    if (!series) return { mode: "groups", groups: uniqueNames(currentGroups) };
+    const all = uniqueNames(allGroups);
+    let next = uniqueNames(currentGroups);
+    const fullyOn = series.groups.every(function (name) { return next.indexOf(name) >= 0; });
+    if (fullyOn) {
+      next = next.filter(function (name) { return series.groups.indexOf(name) < 0; });
+    } else {
+      series.groups.forEach(function (name) {
+        if (next.indexOf(name) < 0) next.push(name);
+      });
+    }
+    next = all.filter(function (item) { return next.indexOf(item) >= 0; });
+    if (next.length === all.length) return { mode: "all", groups: all.slice() };
+    return { mode: "groups", groups: next };
+  }
+
   const api = {
     PASS_PCT: PASS_PCT,
+    SIXTY_PARTS: SIXTY_PARTS,
+    ONE_EIGHTY_SERIES: ONE_EIGHTY_SERIES,
+    ONE_EIGHTY_GROUPS: ONE_EIGHTY_GROUPS,
     createSession: createSession,
     isSaved: isSaved,
     savedCount: savedCount,
@@ -200,7 +374,14 @@
     isolateVoiceState: isolateVoiceState,
     expectedText: expectedText,
     gradeSession: gradeSession,
-    payloadOf: payloadOf
+    payloadOf: payloadOf,
+    groupsFromCards: groupsFromCards,
+    cardsInGroups: cardsInGroups,
+    cardsInNumberRange: cardsInNumberRange,
+    describeSelection: describeSelection,
+    toggleGroupSelection: toggleGroupSelection,
+    toggleSeriesSelection: toggleSeriesSelection,
+    partLetter: partLetter
   };
 
   root.ReciteTest = api;

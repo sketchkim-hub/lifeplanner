@@ -371,7 +371,29 @@ input,textarea,select{font-family:inherit;}
 .bulk-slot{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:14px;margin-bottom:12px;}
 .bulk-slot-num{font-family:'Noto Serif KR',serif;font-weight:700;color:var(--gold);font-size:13px;margin-bottom:8px;}
 .test-range-picker{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;}
-.test-range-picker input{width:44px;border:1px solid var(--line);border-radius:6px;padding:3px 5px;font-size:12px;text-align:center;}
+.test-range-picker input{
+  width:58px;min-width:58px;border:1px solid var(--line);border-radius:6px;
+  padding:4px 6px;font-size:13px;text-align:center;
+}
+.test-range-picker input::-webkit-outer-spin-button,
+.test-range-picker input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+.test-range-picker input{-moz-appearance:textfield;}
+.test-range-board{border:1px solid var(--line);background:var(--paper);border-radius:12px;padding:12px;margin:0 0 12px;}
+.test-range-head{font-size:13px;font-weight:700;color:var(--navy);margin-bottom:8px;}
+.test-range-chips{display:flex;flex-wrap:wrap;gap:8px;}
+.test-range-chip{
+  min-height:44px;border:1px solid var(--line);background:var(--card);color:var(--ink-soft);
+  padding:8px 12px;border-radius:12px;font-size:12.5px;font-weight:700;line-height:1.35;text-align:left;
+}
+.test-range-chip small{display:block;font-size:11px;font-weight:600;color:var(--ink-soft);margin-top:2px;}
+.test-range-chip.active{background:var(--navy);border-color:var(--navy);color:var(--on-navy);}
+.test-range-chip.active small{color:var(--on-navy);}
+.test-range-series{margin-top:10px;}
+.test-range-series-title{font-size:12px;font-weight:700;color:var(--navy-soft);margin:0 0 6px;}
+.test-range-summary{margin:10px 0 8px;font-size:13px;font-weight:700;color:var(--navy);}
+.test-range-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+.test-range-actions .btn{min-height:44px;}
+.test-range-note{font-size:12px;color:var(--ink-soft);margin:8px 0 0;line-height:1.5;}
 .score-tag{font-weight:700;font-size:15px;}
 .test-verse-nav{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 12px;}
 .test-verse-chip{
@@ -1056,6 +1078,9 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
 
   .memtabs{gap:5px;}
   .memtab{font-size:11.5px;padding:6px 11px;}
+  .test-range-chip{flex:1 1 calc(50% - 8px);min-width:132px;}
+  .test-range-chip-all{flex:0 1 auto;min-width:96px;}
+  .test-range-picker{width:100%;justify-content:center;border-radius:12px;}
   .plan-controls{gap:6px;}
   .plan-grid{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));max-height:440px;}
   .percent-ring{width:92px;height:92px;}
@@ -1464,7 +1489,11 @@ function defaultUi(){
   goalYear: TODAY.getFullYear(), ygEditId:null,
   testCat:null, testQueue:[], testIdx:0, testFlipped:false,
   testMode:"text", recording:false, transcriptFinal:"", transcriptInterim:"",
-  testSession:null, testShowResults:false,
+  testSession:null, testShowResults:false, testRangeLabel:"",
+  testRangePick:{
+    sixty:{mode:"all", groups:[], from:1, to:60},
+    oneEighty:{mode:"all", groups:[], from:1, to:180}
+  },
   listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", bibleBook:"디모데전서", editingCardId:null, testBulkMode:false, quoteTheme:"all",
   openGroups:{}, openEntries:{}
   };
@@ -3849,17 +3878,12 @@ function renderMemory(){
         if(c.id==="five"||c.id==="eight"){
           return `<button class="btn outline small" data-testbulk="${c.id}">${c.title} 전체 테스트</button>`;
         }
-        if(c.id==="sixty"){
-          const n = memCards("sixty").length;
-          return `<span class="test-range-picker">
-            <span style="font-size:11.5px;color:var(--ink-soft);">${c.title} 구간</span>
-            <input type="number" id="rangeFrom" min="1" max="${n||1}" value="1">–<input type="number" id="rangeTo" min="1" max="${n||1}" value="${n||1}">
-            <button class="btn outline small" data-testrange="sixty">시작</button>
-          </span>`;
-        }
+        if(c.id==="sixty" || c.id==="oneEighty") return "";
         return `<button class="btn outline small" data-teststart="${c.id}">${c.title} 테스트</button>`;
       }).join("")}
     </div>
+    ${renderRangeBoard("sixty")}
+    ${renderRangeBoard("oneEighty")}
     <div id="testArea"></div>
   </div>
 
@@ -3867,6 +3891,89 @@ function renderMemory(){
     <div class="section-title">📊 테스트 기록</div>
     <p class="section-desc">시험을 볼 때마다 그 날짜에 자동으로 점수가 저장돼요.</p>
     <div id="testLogView">${renderTestLog()}</div>
+  </div>`;
+}
+function rangeAllGroups(catId){
+  if(typeof ReciteTest==="undefined") return groupsFor(catId);
+  if(catId==="sixty") return ReciteTest.SIXTY_PARTS.map(p=>p.group);
+  if(catId==="oneEighty") return ReciteTest.ONE_EIGHTY_GROUPS.slice();
+  return groupsFor(catId);
+}
+function ensureRangePick(catId){
+  if(!ui.testRangePick) ui.testRangePick = {};
+  if(!ui.testRangePick[catId]){
+    const n = memCards(catId).length || (catId==="sixty"?60:180);
+    ui.testRangePick[catId] = {mode:"all", groups:[], from:1, to:n};
+  }
+  const pick = ui.testRangePick[catId];
+  const n = memCards(catId).length;
+  if(n){
+    pick.from = Math.max(1, Math.min(n, Number(pick.from)||1));
+    pick.to = Math.max(pick.from, Math.min(n, Number(pick.to)||n));
+  }
+  return pick;
+}
+function currentRangeSelection(catId){
+  const cards = memCards(catId);
+  const pick = ensureRangePick(catId);
+  if(typeof ReciteTest==="undefined"){
+    return {mode:"all", groups:[], cards, count:cards.length, label:"전체 · "+cards.length+"구절"};
+  }
+  return ReciteTest.describeSelection(catId, pick.groups, cards, pick);
+}
+function rangeGroupCount(catId, groupName){
+  return memCards(catId).filter(c=>c.group===groupName).length;
+}
+function renderRangeBoard(catId){
+  const cat = MEM_CATEGORIES.find(c=>c.id===catId);
+  const cards = memCards(catId);
+  const n = cards.length;
+  const pick = ensureRangePick(catId);
+  const summary = currentRangeSelection(catId);
+  const allOn = pick.mode==="all";
+  const groupsOn = pick.mode==="groups";
+  const selected = groupsOn ? (pick.groups||[]) : [];
+  let chips = "";
+  if(catId==="sixty" && typeof ReciteTest!=="undefined"){
+    chips = ReciteTest.SIXTY_PARTS.map(part=>{
+      const count = rangeGroupCount(catId, part.group) || 12;
+      const on = groupsOn && selected.includes(part.group);
+      return `<button type="button" class="test-range-chip ${on?"active":""}" data-rangegroup="${catId}" data-group="${escapeAttr(part.group)}">${escapeHtml(part.title)}<small>${count}구절</small></button>`;
+    }).join("");
+  } else if(catId==="oneEighty" && typeof ReciteTest!=="undefined"){
+    chips = ReciteTest.ONE_EIGHTY_SERIES.map(series=>{
+      const seriesOn = groupsOn && series.groups.every(g=>selected.includes(g));
+      const seriesCount = series.groups.reduce((sum,g)=>sum+(rangeGroupCount(catId,g)||12),0);
+      const groupChips = series.groups.map(g=>{
+        const count = rangeGroupCount(catId, g) || 12;
+        const on = groupsOn && selected.includes(g);
+        return `<button type="button" class="test-range-chip ${on?"active":""}" data-rangegroup="${catId}" data-group="${escapeAttr(g)}">${escapeHtml(g)}<small>${count}구절</small></button>`;
+      }).join("");
+      return `<div class="test-range-series">
+        <button type="button" class="test-range-chip ${seriesOn?"active":""}" data-rangeseries="${escapeAttr(series.id)}" style="width:100%;">${escapeHtml(series.title)}<small>${seriesCount}구절 · ${series.groups.join(" · ")}</small></button>
+        <div class="test-range-chips" style="margin-top:8px;">${groupChips}</div>
+      </div>`;
+    }).join("");
+  }
+  const fromId = catId==="sixty" ? "rangeFrom" : "rangeFrom180";
+  const toId = catId==="sixty" ? "rangeTo" : "rangeTo180";
+  return `<div class="test-range-board" id="${catId}RangeBoard">
+    <div class="test-range-head">${escapeHtml(cat.title)} 시험범위</div>
+    <div class="test-range-chips">
+      <button type="button" class="test-range-chip test-range-chip-all ${allOn?"active":""}" data-rangeall="${catId}">전체<small>${n|| (catId==="sixty"?60:180)}구절</small></button>
+      ${catId==="sixty"?chips:""}
+    </div>
+    ${catId==="oneEighty"?chips:""}
+    <div class="test-range-summary" id="${catId}RangeSummary">${escapeHtml(summary.label)}</div>
+    <div class="test-range-actions">
+      <span class="test-range-picker">
+        <span style="font-size:11.5px;color:var(--ink-soft);">직접 구간</span>
+        <input type="number" id="${fromId}" min="1" max="${n||1}" value="${pick.from||1}">–<input type="number" id="${toId}" min="1" max="${n||1}" value="${pick.to||n||1}">
+      </span>
+      <button class="btn outline small" data-testrange="${catId}">구간 시작</button>
+      <button class="btn sage small" data-testpicked="${catId}" ${summary.count?"":"disabled"}>선택한 범위로 시작</button>
+    </div>
+    <p class="test-range-note">${catId==="sixty"?"A–E 파트를 하나 또는 여러 개 고르거나, 아래 번호 구간으로 시작할 수 있어요.":"시리즈나 소주제를 하나 또는 여러 개 고르거나, 아래 번호 구간으로 시작할 수 있어요."}</p>
   </div>`;
 }
 function groupTestLogByDate(){
@@ -3888,7 +3995,7 @@ function renderTestLog(){
       ${records.slice().reverse().map(r=>`
         <div class="test-log-row">
           <span class="test-log-mode" title="${r.mode==="audio"?"음성 테스트":"텍스트 테스트"}">${r.mode==="audio"?"🎙️":"✍️"}</span>
-          <span class="test-log-ref">${r.cardTitle?escapeHtml(r.cardTitle)+" · ":""}${escapeHtml(r.cardRef)}</span>
+          <span class="test-log-ref">${r.rangeLabel?escapeHtml(r.rangeLabel)+" · ":""}${r.cardTitle?escapeHtml(r.cardTitle)+" · ":""}${escapeHtml(r.cardRef)}</span>
           <span class="test-log-score" style="color:${scoreColor(r.score)}">${r.score}%</span>
         </div>`).join("")}
     </div>`;
@@ -3945,12 +4052,64 @@ function bindMemory(){
   document.querySelectorAll("[data-testbulk]").forEach(b=>b.addEventListener("click",()=>{
     startBulkTest(b.dataset.testbulk);
   }));
+  document.querySelectorAll("[data-rangeall]").forEach(b=>b.addEventListener("click",()=>{
+    const catId = b.dataset.rangeall;
+    const pick = ensureRangePick(catId);
+    pick.mode = "all";
+    pick.groups = [];
+    renderAll();
+  }));
+  document.querySelectorAll("[data-rangegroup]").forEach(b=>b.addEventListener("click",()=>{
+    const catId = b.dataset.rangegroup;
+    const pick = ensureRangePick(catId);
+    const all = rangeAllGroups(catId);
+    const current = pick.mode==="groups" ? (pick.groups||[]) : [];
+    const next = (typeof ReciteTest!=="undefined")
+      ? ReciteTest.toggleGroupSelection(current, b.dataset.group, all)
+      : {mode:"groups", groups:[b.dataset.group]};
+    pick.mode = next.mode;
+    pick.groups = next.groups;
+    renderAll();
+  }));
+  document.querySelectorAll("[data-rangeseries]").forEach(b=>b.addEventListener("click",()=>{
+    const pick = ensureRangePick("oneEighty");
+    const all = rangeAllGroups("oneEighty");
+    const current = pick.mode==="groups" ? (pick.groups||[]) : [];
+    const next = (typeof ReciteTest!=="undefined")
+      ? ReciteTest.toggleSeriesSelection(current, b.dataset.rangeseries, all)
+      : {mode:"groups", groups:[]};
+    pick.mode = next.mode;
+    pick.groups = next.groups;
+    renderAll();
+  }));
+  document.querySelectorAll("[data-testpicked]").forEach(b=>b.addEventListener("click",()=>{
+    startPickedTest(b.dataset.testpicked);
+  }));
   document.querySelectorAll("[data-testrange]").forEach(b=>b.addEventListener("click",()=>{
     const catId = b.dataset.testrange;
-    const from = Math.max(1, Number(document.getElementById("rangeFrom").value)||1);
-    const to = Math.max(from, Number(document.getElementById("rangeTo").value)||from);
+    const fromId = catId==="sixty" ? "rangeFrom" : "rangeFrom180";
+    const toId = catId==="sixty" ? "rangeTo" : "rangeTo180";
+    const fromEl = document.getElementById(fromId);
+    const toEl = document.getElementById(toId);
+    const from = Math.max(1, Number(fromEl && fromEl.value)||1);
+    const to = Math.max(from, Number(toEl && toEl.value)||from);
+    const pick = ensureRangePick(catId);
+    pick.from = from; pick.to = to; pick.mode = "range";
     startTestRange(catId, from, to);
   }));
+  ["sixty","oneEighty"].forEach(catId=>{
+    const fromId = catId==="sixty" ? "rangeFrom" : "rangeFrom180";
+    const toId = catId==="sixty" ? "rangeTo" : "rangeTo180";
+    [fromId, toId].forEach(id=>{
+      const el = document.getElementById(id);
+      if(!el) return;
+      el.addEventListener("change",()=>{
+        const pick = ensureRangePick(catId);
+        pick.from = Math.max(1, Number(document.getElementById(fromId).value)||1);
+        pick.to = Math.max(pick.from, Number(document.getElementById(toId).value)||pick.from);
+      });
+    });
+  });
   if(ui.testCat){ if(ui.testBulkMode) renderTestAreaBulk(); else renderTestArea(); }
 }
 function renderVerseCard(c){
@@ -4021,11 +4180,12 @@ function renderMemList(){
 }
 function escapeHtml(s){ return s.replace(/[&<>"]/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m])); }
 
-function beginSequentialTest(catId, queue){
+function beginSequentialTest(catId, queue, rangeLabel){
   isolateVerseVoice();
   ui.testCat = catId; ui.testBulkMode = false;
   ui.testQueue = queue; ui.testIdx=0; ui.testFlipped=false;
   ui.testMode = "text"; ui.testShowResults = false;
+  ui.testRangeLabel = rangeLabel || "";
   ui.testSession = (typeof ReciteTest!=="undefined") ? ReciteTest.createSession(queue.length) : null;
   ui.transcriptFinal = ""; ui.transcriptInterim = "";
   renderTestArea();
@@ -4035,14 +4195,29 @@ function beginSequentialTest(catId, queue){
 function startTest(catId){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
-  beginSequentialTest(catId, [...cards].sort(()=>Math.random()-0.5));
+  beginSequentialTest(catId, [...cards].sort(()=>Math.random()-0.5), "전체 · "+cards.length+"구절");
 }
 function startTestRange(catId, from, to){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
-  const slice = cards.slice(from-1, to);
+  const slice = (typeof ReciteTest!=="undefined") ? ReciteTest.cardsInNumberRange(cards, from, to) : cards.slice(from-1, to);
   if(!slice.length){ showToast("선택한 구간에 카드가 없어요."); return; }
-  beginSequentialTest(catId, [...slice].sort(()=>Math.random()-0.5));
+  beginSequentialTest(catId, [...slice].sort(()=>Math.random()-0.5), from+"–"+to+" · "+slice.length+"구절");
+}
+function startPickedTest(catId){
+  const cards = memCards(catId);
+  if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
+  const pick = ensureRangePick(catId);
+  if(pick.mode==="range"){
+    startTestRange(catId, pick.from, pick.to);
+    return;
+  }
+  const selection = currentRangeSelection(catId);
+  if(!selection.cards.length){
+    showToast(catId==="sixty" ? "시험 볼 파트를 선택해 주세요." : "시험 볼 시리즈를 선택해 주세요.");
+    return;
+  }
+  beginSequentialTest(catId, [...selection.cards].sort(()=>Math.random()-0.5), selection.label);
 }
 function startBulkTest(catId){
   const cards = memCards(catId);
@@ -4208,6 +4383,7 @@ function renderTestResults(){
       ${renderTestVerseNav()}
       <div class="diff-box">
         <span class="score-tag" style="font-size:17px;color:${scoreColor(results.avg)}">한꺼번에 채점 결과</span>
+        ${ui.testRangeLabel?`<div class="test-answer-line">${escapeHtml(ui.testRangeLabel)}</div>`:""}
         <div class="test-answer-line">저장 ${results.saved}구절 · 채점 ${results.graded}구절 · 맞은 구절 ${results.passed} / ${results.graded} · 평균 ${results.avg}%</div>
         ${unsaved?`<div class="test-answer-line">저장하지 않은 ${unsaved}구절은 채점에서 빠졌어요.</div>`:""}
       </div>
@@ -4246,7 +4422,7 @@ function renderTestResults(){
   document.getElementById("closeTestBtn").addEventListener("click",()=>{
     isolateVerseVoice();
     ui.testCat = null; ui.testQueue = []; ui.testIdx = 0; ui.testFlipped = false;
-    ui.testSession = null; ui.testShowResults = false;
+    ui.testSession = null; ui.testShowResults = false; ui.testRangeLabel = "";
     renderAll();
   });
 }
@@ -4276,7 +4452,7 @@ function renderTestArea(){
   const batchLabel = single ? "채점하기" : "한꺼번에 채점";
   area.innerHTML = `
     <div class="test-stage">
-      <div class="test-progress">${ui.testIdx+1} / ${ui.testQueue.length} · 저장 ${savedN}구절${savedHere?' · <span class="test-saved-flag">이 구절 저장됨</span>':""}</div>
+      <div class="test-progress">${ui.testRangeLabel?escapeHtml(ui.testRangeLabel)+" · ":""}${ui.testIdx+1} / ${ui.testQueue.length} · 저장 ${savedN}구절${savedHere?' · <span class="test-saved-flag">이 구절 저장됨</span>':""}</div>
       ${renderTestVerseNav()}
       <div class="flip-zone">
         <div class="flip-card ${ui.testFlipped?"flipped":""}" id="testFlipCard">
@@ -4392,6 +4568,7 @@ function logTestResult(cat, card, mode, pct){
     id: uid(), date: dstr(TODAY),
     catId: cat.id, catTitle: cat.title,
     cardId: card.id, cardRef: card.ref, cardTitle: card.title||"",
+    rangeLabel: ui.testRangeLabel || "",
     mode, score: pct
   });
   if(state.testLog.length > 500) state.testLog = state.testLog.slice(-500);
