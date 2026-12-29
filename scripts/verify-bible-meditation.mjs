@@ -64,6 +64,16 @@ assert.equal(BibleMeditation.isDesktopWidth(900), true);
 assert.equal(BibleMeditation.isDesktopWidth(899), false);
 assert.equal(BibleMeditation.journalKey(""), "lp_journal:guest");
 assert.equal(BibleMeditation.draftKey("u1"), "lp_bible_med:u1");
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 0, clientHeight: 100, scrollHeight: 400 }, 12), false);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 0, clientHeight: 100, scrollHeight: 400 }, -12), true);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 300, clientHeight: 100, scrollHeight: 400 }, -12), false);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 300, clientHeight: 100, scrollHeight: 400 }, 12), true);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 40, clientHeight: 100, scrollHeight: 400 }, -12), true);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 0, clientHeight: 200, scrollHeight: 200 }, -12), false);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 40, clientHeight: 100, scrollHeight: 400 }, 0), false);
+assert.equal(BibleMeditation.MOVE_LOCK_PX, 8);
+assert.equal(BibleMeditation.areaHasInternalScroll({ scrollTop: 0, clientHeight: 110, scrollHeight: 112 }), true);
+assert.equal(BibleMeditation.areaHasInternalScroll({ scrollTop: 0, clientHeight: 110, scrollHeight: 110 }), false);
 
 const mem = {
   store: {},
@@ -96,7 +106,17 @@ assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공
 assert.match(html, /id="bibleCopyBtn"/);
 assert.match(html, /id="prevChEnd"/);
 assert.match(html, /id="bibleSearchInput"/);
-assert.match(sw, /deungbul-cache-v27/);
+assert.match(html, /overscroll-behavior:contain/);
+assert.match(html, /BibleMeditation\.bindScrollLock/);
+assert.match(html, /-webkit-overflow-scrolling:touch/);
+assert.match(source, /bindScrollLock/);
+assert.match(source, /canScrollBy/);
+assert.match(source, /fitTextareaHeight/);
+assert.match(html, /fitBibleMeditationAreas/);
+assert.match(sw, /deungbul-cache-v29/);
+assert.doesNotMatch(sw, /deungbul-cache-v28/);
+assert.doesNotMatch(sw, /deungbul-cache-v27/);
+assert.doesNotMatch(sw, /deungbul-cache-v26/);
 assert.doesNotMatch(sw, /deungbul-cache-v25/);
 assert.match(sw, /\.\/bible-meditation\.js/);
 
@@ -562,6 +582,150 @@ try {
   assert.equal(mobileOpen.verseVisible, true);
   assert.equal(mobileOpen.expanded, true);
   await shot("bible-meditation-mobile.png");
+
+  try {
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  } catch {
+    // Headless Chrome can still accept touch events without this toggle.
+  }
+  async function touchDrag(x, y, dy) {
+    await send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }]
+    });
+    const steps = 8;
+    for (let i = 1; i <= steps; i++) {
+      await send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x, y: Math.round(y + (dy * i) / steps) }]
+      });
+      await delay(16);
+    }
+    await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await delay(80);
+  }
+  async function pointIn(selector) {
+    return evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) return null;
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(28, r.height / 2)) };
+    })()`);
+  }
+
+  const fitted = await evaluate(`(() => {
+    const grace = document.getElementById("bm_grace");
+    grace.value = Array.from({ length: 12 }, (_, i) => "긴 묵상 초안 " + (i + 1)).join("\\n");
+    grace.dispatchEvent(new Event("input", { bubbles: true }));
+    grace.scrollIntoView({ block: "center" });
+    return {
+      overflow: getComputedStyle(grace).overflowY,
+      clientHeight: grace.clientHeight,
+      scrollHeight: grace.scrollHeight,
+      internal: grace.scrollHeight > grace.clientHeight + 1,
+      height: grace.getBoundingClientRect().height
+    };
+  })()`);
+  assert.equal(fitted.overflow, "hidden");
+  assert.equal(fitted.internal, false);
+  assert.ok(fitted.height > 140, "long draft textarea should grow instead of clipping");
+
+  const beforeTextareaSwipe = await evaluate(`(() => {
+    const modal = document.getElementById("modalBody");
+    const body = document.querySelector("#bibleMedPanel .bible-med-body");
+    const grace = document.getElementById("bm_grace");
+    modal.scrollTop = 180;
+    grace.scrollIntoView({ block: "center" });
+    return { drawer: body.scrollTop, modal: modal.scrollTop };
+  })()`);
+  const gracePoint = await pointIn("#bm_grace");
+  assert.ok(gracePoint, "grace textarea should be on screen");
+  await touchDrag(gracePoint.x, gracePoint.y, -90);
+  const afterTextareaSwipe = await evaluate(`(() => {
+    const body = document.querySelector("#bibleMedPanel .bible-med-body");
+    const modal = document.getElementById("modalBody");
+    const grace = document.getElementById("bm_grace");
+    return {
+      drawer: body.scrollTop,
+      modal: modal.scrollTop,
+      internal: grace.scrollHeight > grace.clientHeight + 1
+    };
+  })()`);
+  assert.ok(afterTextareaSwipe.drawer > beforeTextareaSwipe.drawer + 20, "textarea swipe should scroll the drawer");
+  assert.equal(afterTextareaSwipe.modal, beforeTextareaSwipe.modal);
+  assert.equal(afterTextareaSwipe.internal, false);
+
+  await evaluate(`(() => {
+    const body = document.querySelector("#bibleMedPanel .bible-med-body");
+    body.scrollTop = body.scrollHeight;
+    return body.scrollTop;
+  })()`);
+  const bottomBefore = await evaluate(`document.querySelector("#bibleMedPanel .bible-med-body").scrollTop`);
+  assert.ok(bottomBefore > 40, "drawer should be able to reach the bottom");
+  const drawerPoint = await pointIn("#bibleMedPanel .bible-med-body");
+  assert.ok(drawerPoint, "drawer body should be on screen");
+  await touchDrag(drawerPoint.x, drawerPoint.y + 40, 110);
+  const afterScrollUp = await evaluate(`(() => {
+    const body = document.querySelector("#bibleMedPanel .bible-med-body");
+    const modal = document.getElementById("modalBody");
+    return { drawer: body.scrollTop, modal: modal.scrollTop };
+  })()`);
+  assert.ok(afterScrollUp.drawer < bottomBefore - 20, "upward gesture from the bottom should scroll the drawer back up");
+  assert.equal(afterScrollUp.modal, beforeTextareaSwipe.modal);
+
+  const biblePoint = await evaluate(`(() => {
+    const verse = document.querySelector('#modalBody .verse[data-verse="2"]');
+    const r = verse.getBoundingClientRect();
+    return { x: Math.round(r.left + 24), y: Math.round(r.top + r.height / 2) };
+  })()`);
+  const bibleBefore = await evaluate(`document.getElementById("modalBody").scrollTop`);
+  await touchDrag(biblePoint.x, biblePoint.y, -70);
+  const bibleAfter = await evaluate(`document.getElementById("modalBody").scrollTop`);
+  assert.notEqual(bibleAfter, bibleBefore);
+
+  const collapsedRestore = await evaluate(`(async () => {
+    const long = Array.from({ length: 16 }, (_, i) => "접힌 초안 줄 " + (i + 1)).join("\\n");
+    const closeBtn = document.getElementById("bmClose");
+    if (closeBtn) closeBtn.click();
+    if (document.getElementById("modalBackdrop").classList.contains("open")) closeModal();
+    BibleMeditation.writeDraft(localStorage, "guest", {
+      date: "2026-12-29",
+      qt: "창세기 1장",
+      verse: "",
+      grace: long,
+      application: "",
+      prayer: "",
+      autoQt: "창세기 1장",
+      autoVerse: "",
+      quote: "",
+      book: "창세기",
+      chapter: 1,
+      open: true,
+      collapsed: true
+    });
+    await openChapterViewModal("창세기", 1);
+    const panel = document.getElementById("bibleMedPanel");
+    const collapsed = panel.classList.contains("collapsed");
+    const expandBtn = document.getElementById("bmCollapse");
+    if (expandBtn) expandBtn.click();
+    const grace = document.getElementById("bm_grace");
+    return {
+      collapsed,
+      expanded: !panel.classList.contains("collapsed"),
+      value: grace.value,
+      clientHeight: grace.clientHeight,
+      scrollHeight: grace.scrollHeight,
+      clipped: grace.scrollHeight > grace.clientHeight + 1,
+      height: grace.getBoundingClientRect().height
+    };
+  })()`);
+  assert.equal(collapsedRestore.collapsed, true);
+  assert.equal(collapsedRestore.expanded, true);
+  assert.match(collapsedRestore.value, /접힌 초안 줄 16/);
+  assert.equal(collapsedRestore.clipped, false);
+  assert.ok(collapsedRestore.height > 160, "expanded draft textarea should show the restored long text");
+
   const mobile = await evaluate(`(() => {
     const panelEl = document.getElementById("bibleMedPanel");
     document.getElementById("bmCollapse").click();

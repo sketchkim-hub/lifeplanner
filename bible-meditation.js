@@ -196,6 +196,186 @@
     return Number(width) >= DESKTOP_MIN;
   }
 
+  function scrollMetrics(el) {
+    const src = el && typeof el === "object" ? el : {};
+    return {
+      scrollTop: Number(src.scrollTop) || 0,
+      clientHeight: Number(src.clientHeight) || 0,
+      scrollHeight: Number(src.scrollHeight) || 0
+    };
+  }
+
+  /* deltaY > 0: 손가락이 아래로 움직여 내용이 위로 올라감. */
+  function canScrollBy(el, deltaY) {
+    const m = scrollMetrics(el);
+    if (m.scrollHeight <= m.clientHeight + 1) return false;
+    if (deltaY > 0) return m.scrollTop > 0;
+    if (deltaY < 0) return m.scrollTop + m.clientHeight < m.scrollHeight - 1;
+    return false;
+  }
+
+  function closestTextarea(node) {
+    let cur = node;
+    while (cur) {
+      if (cur.tagName === "TEXTAREA") return cur;
+      cur = cur.parentElement || cur.parentNode || null;
+    }
+    return null;
+  }
+
+  const MOVE_LOCK_PX = 8;
+
+  function areaHasInternalScroll(area) {
+    if (!area) return false;
+    const m = scrollMetrics(area);
+    return m.scrollHeight > m.clientHeight + 1;
+  }
+
+  function fitTextareaHeight(area, minHeight) {
+    if (!area || !area.style) return 0;
+    const min = Number(minHeight) > 0 ? Number(minHeight) : 110;
+    area.style.height = "0px";
+    const borders = Math.max(0, (Number(area.offsetHeight) || 0) - (Number(area.clientHeight) || 0));
+    let next = Math.max((Number(area.scrollHeight) || 0) + borders, min);
+    area.style.height = next + "px";
+    if (areaHasInternalScroll(area)) {
+      next += (Number(area.scrollHeight) || 0) - (Number(area.clientHeight) || 0);
+      area.style.height = next + "px";
+    }
+    return next;
+  }
+
+  function bindScrollLock(panel, opts) {
+    if (!panel || panel.__bibleMedScrollLock) return false;
+    const options = opts && typeof opts === "object" ? opts : {};
+    const getScroller = typeof options.getScroller === "function"
+      ? options.getScroller
+      : function () { return panel.querySelector ? panel.querySelector(".bible-med-body") : null; };
+    const getBackground = typeof options.getBackground === "function"
+      ? options.getBackground
+      : function () { return null; };
+    let startY = 0;
+    let startX = 0;
+    let lastY = 0;
+    let lastT = 0;
+    let velocity = 0;
+    let tracking = false;
+    let moved = false;
+    let manual = false;
+    let lockedBackground = null;
+    let lockedOverflow = "";
+    let momentumFrame = 0;
+
+    function lockBackground() {
+      const bg = getBackground();
+      if (!bg || lockedBackground === bg) return;
+      lockedBackground = bg;
+      lockedOverflow = bg.style && typeof bg.style.overflow === "string" ? bg.style.overflow : "";
+      if (bg.style) bg.style.overflow = "hidden";
+    }
+
+    function unlockBackground() {
+      if (!lockedBackground) return;
+      if (lockedBackground.style) lockedBackground.style.overflow = lockedOverflow;
+      lockedBackground = null;
+      lockedOverflow = "";
+    }
+
+    function stopMomentum() {
+      if (!momentumFrame) return;
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(momentumFrame);
+      momentumFrame = 0;
+    }
+
+    function startMomentum() {
+      const scroller = getScroller();
+      if (!scroller || !manual) return;
+      stopMomentum();
+      let speed = velocity * 16;
+      const step = function () {
+        if (!scroller || Math.abs(speed) < 0.35) {
+          momentumFrame = 0;
+          return;
+        }
+        const before = scroller.scrollTop;
+        scroller.scrollTop -= speed;
+        if (scroller.scrollTop === before) {
+          momentumFrame = 0;
+          return;
+        }
+        speed *= 0.95;
+        if (typeof requestAnimationFrame === "function") momentumFrame = requestAnimationFrame(step);
+        else momentumFrame = 0;
+      };
+      if (typeof requestAnimationFrame === "function") momentumFrame = requestAnimationFrame(step);
+    }
+
+    function onStart(e) {
+      const touch = e.touches && e.touches[0];
+      if (!touch) return;
+      stopMomentum();
+      tracking = true;
+      moved = false;
+      manual = false;
+      startY = lastY = touch.clientY;
+      startX = touch.clientX;
+      lastT = Date.now();
+      velocity = 0;
+      lockBackground();
+    }
+
+    function onMove(e) {
+      if (!tracking) return;
+      const touch = e.touches && e.touches[0];
+      if (!touch) return;
+      const y = touch.clientY;
+      const x = touch.clientX;
+      const fromStartY = y - startY;
+      const fromStartX = x - startX;
+      const step = y - lastY;
+      const now = Date.now();
+      if (now > lastT) velocity = step / (now - lastT);
+      lastY = y;
+      lastT = now;
+      if (!moved) {
+        if (Math.abs(fromStartY) < MOVE_LOCK_PX && Math.abs(fromStartX) < MOVE_LOCK_PX) return;
+        if (Math.abs(fromStartY) <= Math.abs(fromStartX)) return;
+        moved = true;
+      }
+      if (!step) return;
+      const scroller = getScroller();
+      if (!scroller || panel.hidden || (panel.classList && panel.classList.contains("collapsed"))) return;
+      const area = closestTextarea(e.target);
+      const direction = fromStartY;
+      if (area) {
+        if (canScrollBy(scroller, direction) || canScrollBy(scroller, step)) {
+          if (e.cancelable) e.preventDefault();
+          scroller.scrollTop -= step;
+          manual = true;
+        } else if (e.cancelable) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (!canScrollBy(scroller, direction) && !canScrollBy(scroller, step) && e.cancelable) {
+        e.preventDefault();
+      }
+    }
+
+    function onEnd() {
+      tracking = false;
+      startMomentum();
+      unlockBackground();
+    }
+
+    panel.addEventListener("touchstart", onStart, { passive: true });
+    panel.addEventListener("touchmove", onMove, { passive: false });
+    panel.addEventListener("touchend", onEnd, { passive: true });
+    panel.addEventListener("touchcancel", onEnd, { passive: true });
+    panel.__bibleMedScrollLock = true;
+    return true;
+  }
+
   return {
     GUEST_ID,
     JOURNAL_PREFIX,
@@ -216,6 +396,13 @@
     readDraft,
     writeDraft,
     clearDraft,
-    isDesktopWidth
+    isDesktopWidth,
+    scrollMetrics,
+    canScrollBy,
+    closestTextarea,
+    areaHasInternalScroll,
+    fitTextareaHeight,
+    bindScrollLock,
+    MOVE_LOCK_PX
   };
 });

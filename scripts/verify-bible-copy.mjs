@@ -97,7 +97,9 @@ assert.match(html, /openHighlightPopup/);
 assert.match(html, /BibleMarks\.LONG_PRESS_MS/);
 assert.match(html, /id="bibleCopyBar"|bibleCopyBar/);
 assert.match(html, /선택 해제/);
-assert.match(sw, /deungbul-cache-v27/);
+assert.match(sw, /deungbul-cache-v29/);
+assert.doesNotMatch(sw, /deungbul-cache-v28/);
+assert.doesNotMatch(sw, /deungbul-cache-v27/);
 assert.doesNotMatch(sw, /deungbul-cache-v21/);
 assert.match(sw, /\.\/bible-copy\.js/);
 
