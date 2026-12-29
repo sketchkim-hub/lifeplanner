@@ -1141,6 +1141,7 @@ body.pv-open{overflow:hidden;}
   position:fixed;z-index:74;background:var(--paper);color:var(--ink);
   border:1px solid var(--line);box-shadow:0 12px 40px rgba(0,0,0,0.22);
   display:flex;flex-direction:column;min-width:0;
+  overflow:hidden;overscroll-behavior:contain;touch-action:pan-y;
 }
 .bible-med-panel[hidden]{display:none !important;}
 .bible-med-head{
@@ -1149,7 +1150,11 @@ body.pv-open{overflow:hidden;}
 }
 .bible-med-head h3{margin:0;font-size:16px;color:var(--navy);}
 .bible-med-head-actions{display:flex;align-items:center;gap:6px;flex:none;}
-.bible-med-body{padding:12px 14px 16px;overflow:auto;flex:1 1 auto;min-height:0;}
+.bible-med-body{
+  padding:12px 14px 16px;overflow-x:hidden;overflow-y:auto;flex:1 1 auto;min-height:0;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;
+}
+.bible-med-body textarea{overflow-y:hidden;resize:none;}
 .bible-med-quote{
   margin:0 0 12px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;
   background:var(--card);font-family:'Noto Serif KR',serif;font-size:13.5px;line-height:1.7;
@@ -1176,10 +1181,10 @@ body.pv-open{overflow:hidden;}
 }
 @media (max-width:899px){
   .bible-med-panel:not([hidden]){
-    left:0;right:0;bottom:0;max-height:min(46vh, 480px);
+    left:0;right:0;bottom:0;height:min(46vh, 480px);max-height:min(46vh, 480px);
     border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom, 0px);
   }
-  .bible-med-panel.collapsed:not([hidden]){max-height:none;}
+  .bible-med-panel.collapsed:not([hidden]){height:auto;max-height:none;}
   .bible-med-panel.collapsed .bible-med-body{display:none;}
   body.bible-med-open:not(.bible-med-collapsed) #modalBody{padding-bottom:min(48vh, 496px);}
   body.bible-med-collapsed #modalBody{padding-bottom:76px;}
@@ -5624,6 +5629,22 @@ function paintBibleMeditationPanel(draft){
     }
   });
   document.getElementById("bmSave").addEventListener("click", ()=> saveBibleMeditation());
+  panel.querySelectorAll("textarea").forEach(growBibleMeditationArea);
+  if(typeof BibleMeditation!=="undefined"){
+    BibleMeditation.bindScrollLock(panel, {
+      getScroller: ()=> panel.querySelector(".bible-med-body"),
+      getBackground: ()=> document.getElementById("modalBody")
+    });
+  }
+}
+function growBibleMeditationArea(area){
+  if(!area) return;
+  const fit = ()=>{
+    area.style.height = "auto";
+    area.style.height = Math.max(area.scrollHeight, 110) + "px";
+  };
+  fit();
+  area.addEventListener("input", fit);
 }
 function openBibleMeditationPanel(opts){
   const options = opts || {};
@@ -7541,6 +7562,12 @@ if(typeof PepnoteSync!=="undefined"){
   });
 }
 installVerseLongPress();
+if(typeof BibleMeditation!=="undefined"){
+  BibleMeditation.bindScrollLock(document.getElementById("bibleMedPanel"), {
+    getScroller: ()=> document.querySelector("#bibleMedPanel .bible-med-body"),
+    getBackground: ()=> document.getElementById("modalBody")
+  });
+}
 auth.onAuthStateChanged(async (user)=>{
   document.getElementById("authLoading").style.display = "none";
   resetSession();

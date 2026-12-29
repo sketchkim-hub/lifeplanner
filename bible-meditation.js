@@ -196,6 +196,104 @@
     return Number(width) >= DESKTOP_MIN;
   }
 
+  function scrollMetrics(el) {
+    const src = el && typeof el === "object" ? el : {};
+    return {
+      scrollTop: Number(src.scrollTop) || 0,
+      clientHeight: Number(src.clientHeight) || 0,
+      scrollHeight: Number(src.scrollHeight) || 0
+    };
+  }
+
+  /* deltaY > 0: 손가락이 아래로 움직여 내용이 위로 올라감. */
+  function canScrollBy(el, deltaY) {
+    const m = scrollMetrics(el);
+    if (m.scrollHeight <= m.clientHeight + 1) return false;
+    if (deltaY > 0) return m.scrollTop > 0;
+    if (deltaY < 0) return m.scrollTop + m.clientHeight < m.scrollHeight - 1;
+    return false;
+  }
+
+  function closestTextarea(node) {
+    let cur = node;
+    while (cur) {
+      if (cur.tagName === "TEXTAREA") return cur;
+      cur = cur.parentElement || cur.parentNode || null;
+    }
+    return null;
+  }
+
+  function bindScrollLock(panel, opts) {
+    if (!panel || panel.__bibleMedScrollLock) return false;
+    const options = opts && typeof opts === "object" ? opts : {};
+    const getScroller = typeof options.getScroller === "function"
+      ? options.getScroller
+      : function () { return panel.querySelector ? panel.querySelector(".bible-med-body") : null; };
+    const getBackground = typeof options.getBackground === "function"
+      ? options.getBackground
+      : function () { return null; };
+    let lastY = 0;
+    let tracking = false;
+    let lockedBackground = null;
+    let lockedOverflow = "";
+
+    function lockBackground() {
+      const bg = getBackground();
+      if (!bg || lockedBackground === bg) return;
+      lockedBackground = bg;
+      lockedOverflow = bg.style && typeof bg.style.overflow === "string" ? bg.style.overflow : "";
+      if (bg.style) bg.style.overflow = "hidden";
+    }
+
+    function unlockBackground() {
+      if (!lockedBackground) return;
+      if (lockedBackground.style) lockedBackground.style.overflow = lockedOverflow;
+      lockedBackground = null;
+      lockedOverflow = "";
+    }
+
+    function onStart(e) {
+      const touch = e.touches && e.touches[0];
+      if (!touch) return;
+      tracking = true;
+      lastY = touch.clientY;
+      lockBackground();
+    }
+
+    function onMove(e) {
+      if (!tracking) return;
+      const touch = e.touches && e.touches[0];
+      if (!touch) return;
+      const y = touch.clientY;
+      const deltaY = y - lastY;
+      lastY = y;
+      const scroller = getScroller();
+      if (!scroller || panel.hidden || (panel.classList && panel.classList.contains("collapsed"))) return;
+      const area = closestTextarea(e.target);
+      if (area && canScrollBy(area, deltaY)) return;
+      if (canScrollBy(scroller, deltaY)) {
+        if (area) {
+          if (e.cancelable) e.preventDefault();
+          scroller.scrollTop -= deltaY;
+        }
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+    }
+
+    function onEnd() {
+      tracking = false;
+      unlockBackground();
+    }
+
+    panel.addEventListener("touchstart", onStart, { passive: true });
+    panel.addEventListener("touchmove", onMove, { passive: false });
+    panel.addEventListener("touchend", onEnd, { passive: true });
+    panel.addEventListener("touchcancel", onEnd, { passive: true });
+    panel.__bibleMedScrollLock = true;
+    return true;
+  }
+
   return {
     GUEST_ID,
     JOURNAL_PREFIX,
@@ -216,6 +314,10 @@
     readDraft,
     writeDraft,
     clearDraft,
-    isDesktopWidth
+    isDesktopWidth,
+    scrollMetrics,
+    canScrollBy,
+    closestTextarea,
+    bindScrollLock
   };
 });

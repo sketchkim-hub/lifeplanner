@@ -64,6 +64,12 @@ assert.equal(BibleMeditation.isDesktopWidth(900), true);
 assert.equal(BibleMeditation.isDesktopWidth(899), false);
 assert.equal(BibleMeditation.journalKey(""), "lp_journal:guest");
 assert.equal(BibleMeditation.draftKey("u1"), "lp_bible_med:u1");
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 0, clientHeight: 100, scrollHeight: 400 }, 12), false);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 0, clientHeight: 100, scrollHeight: 400 }, -12), true);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 300, clientHeight: 100, scrollHeight: 400 }, -12), false);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 300, clientHeight: 100, scrollHeight: 400 }, 12), true);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 40, clientHeight: 100, scrollHeight: 400 }, -12), true);
+assert.equal(BibleMeditation.canScrollBy({ scrollTop: 0, clientHeight: 200, scrollHeight: 200 }, -12), false);
 
 const mem = {
   store: {},
@@ -96,7 +102,13 @@ assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공
 assert.match(html, /id="bibleCopyBtn"/);
 assert.match(html, /id="prevChEnd"/);
 assert.match(html, /id="bibleSearchInput"/);
-assert.match(sw, /deungbul-cache-v26/);
+assert.match(html, /overscroll-behavior:contain/);
+assert.match(html, /BibleMeditation\.bindScrollLock/);
+assert.match(html, /-webkit-overflow-scrolling:touch/);
+assert.match(source, /bindScrollLock/);
+assert.match(source, /canScrollBy/);
+assert.match(sw, /deungbul-cache-v28/);
+assert.doesNotMatch(sw, /deungbul-cache-v26/);
 assert.doesNotMatch(sw, /deungbul-cache-v25/);
 assert.match(sw, /\.\/bible-meditation\.js/);
 
@@ -562,6 +574,91 @@ try {
   assert.equal(mobileOpen.verseVisible, true);
   assert.equal(mobileOpen.expanded, true);
   await shot("bible-meditation-mobile.png");
+
+  const scrollLock = await evaluate(`(async () => {
+    const modal = document.getElementById("modalBody");
+    const body = document.querySelector("#bibleMedPanel .bible-med-body");
+    const grace = document.getElementById("bm_grace");
+    modal.scrollTop = 180;
+    const modalBefore = modal.scrollTop;
+    body.scrollTop = 0;
+    const drawerTop = body.scrollTop;
+    body.scrollTop = body.scrollHeight;
+    const drawerBottom = body.scrollTop;
+    const atBottom = drawerBottom > 40;
+    body.scrollTop = 0;
+    const drawerBack = body.scrollTop;
+    const bodyStyle = getComputedStyle(body);
+    const panelStyle = getComputedStyle(document.getElementById("bibleMedPanel"));
+    grace.value = "드로어 입력칸";
+    grace.dispatchEvent(new Event("input", { bubbles: true }));
+    return {
+      modalBefore,
+      modalAfter: modal.scrollTop,
+      drawerTop,
+      drawerBottom,
+      atBottom,
+      drawerBack,
+      bodyOverflowY: bodyStyle.overflowY,
+      bodyOverscroll: bodyStyle.overscrollBehaviorY || bodyStyle.overscrollBehavior,
+      panelOverscroll: panelStyle.overscrollBehaviorY || panelStyle.overscrollBehavior,
+      graceOverflow: getComputedStyle(grace).overflowY,
+      locked: !!document.getElementById("bibleMedPanel").__bibleMedScrollLock
+    };
+  })()`);
+  assert.equal(scrollLock.modalAfter, scrollLock.modalBefore);
+  assert.equal(scrollLock.drawerTop, 0);
+  assert.equal(scrollLock.atBottom, true);
+  assert.equal(scrollLock.drawerBack, 0);
+  assert.match(scrollLock.bodyOverflowY, /auto|scroll/);
+  assert.match(String(scrollLock.bodyOverscroll), /contain/);
+  assert.match(String(scrollLock.panelOverscroll), /contain/);
+  assert.equal(scrollLock.graceOverflow, "hidden");
+  assert.equal(scrollLock.locked, true);
+
+  const touchScroll = await evaluate(`(async () => {
+    const modal = document.getElementById("modalBody");
+    const body = document.querySelector("#bibleMedPanel .bible-med-body");
+    const grace = document.getElementById("bm_grace");
+    modal.scrollTop = 220;
+    const modalStart = modal.scrollTop;
+    body.scrollTop = 0;
+    const rect = grace.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width / 2);
+    const y = Math.round(rect.top + Math.min(24, rect.height / 2));
+    const fire = (type, cy) => {
+      grace.dispatchEvent(new TouchEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        touches: type === "touchend" ? [] : [new Touch({ identifier: 1, target: grace, clientX: x, clientY: cy })],
+        changedTouches: [new Touch({ identifier: 1, target: grace, clientX: x, clientY: cy })]
+      }));
+    };
+    fire("touchstart", y);
+    fire("touchmove", y - 80);
+    fire("touchend", y - 80);
+    const afterDrawer = { drawer: body.scrollTop, modal: modal.scrollTop };
+    body.scrollTop = body.scrollHeight;
+    fire("touchstart", y);
+    fire("touchmove", y - 60);
+    fire("touchend", y - 60);
+    const afterEdge = { drawer: body.scrollTop, modal: modal.scrollTop };
+    body.scrollTop = 0;
+    modal.scrollTop = 40;
+    return {
+      modalStart,
+      afterDrawer,
+      afterEdge,
+      drawerBack: body.scrollTop,
+      modalIndependent: modal.scrollTop
+    };
+  })()`);
+  assert.equal(touchScroll.afterDrawer.modal, touchScroll.modalStart);
+  assert.ok(touchScroll.afterDrawer.drawer > 0, "textarea swipe should scroll the drawer");
+  assert.equal(touchScroll.afterEdge.modal, touchScroll.modalStart);
+  assert.equal(touchScroll.drawerBack, 0);
+  assert.equal(touchScroll.modalIndependent, 40);
+
   const mobile = await evaluate(`(() => {
     const panelEl = document.getElementById("bibleMedPanel");
     document.getElementById("bmCollapse").click();
