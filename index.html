@@ -1154,7 +1154,7 @@ body.pv-open{overflow:hidden;}
   padding:12px 14px 16px;overflow-x:hidden;overflow-y:auto;flex:1 1 auto;min-height:0;
   -webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;
 }
-.bible-med-body textarea{overflow-y:hidden;resize:none;}
+.bible-med-body textarea{overflow:hidden;resize:none;touch-action:pan-y;}
 .bible-med-quote{
   margin:0 0 12px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;
   background:var(--card);font-family:'Noto Serif KR',serif;font-size:13.5px;line-height:1.7;
@@ -5605,6 +5605,7 @@ function paintBibleMeditationPanel(draft){
     collapseBtn.textContent = next ? "펼치기" : "접기";
     setBibleMeditationChrome(true, next);
     saveBibleMeditationDraft({ collapsed: next, open:true });
+    if(!next) fitBibleMeditationAreas();
   });
   panel.querySelectorAll("[data-mic]").forEach(b=>b.addEventListener("click",()=>startFieldVoiceInput(b, b.dataset.mic)));
   panel.querySelectorAll("input, textarea").forEach(el=>{
@@ -5630,6 +5631,7 @@ function paintBibleMeditationPanel(draft){
   });
   document.getElementById("bmSave").addEventListener("click", ()=> saveBibleMeditation());
   panel.querySelectorAll("textarea").forEach(growBibleMeditationArea);
+  fitBibleMeditationAreas();
   if(typeof BibleMeditation!=="undefined"){
     BibleMeditation.bindScrollLock(panel, {
       getScroller: ()=> panel.querySelector(".bible-med-body"),
@@ -5638,13 +5640,29 @@ function paintBibleMeditationPanel(draft){
   }
 }
 function growBibleMeditationArea(area){
+  if(!area || area.dataset.growBound) return;
+  area.dataset.growBound = "1";
+  area.addEventListener("input", ()=> fitBibleMeditationArea(area));
+}
+function fitBibleMeditationArea(area){
   if(!area) return;
-  const fit = ()=>{
-    area.style.height = "auto";
-    area.style.height = Math.max(area.scrollHeight, 110) + "px";
-  };
-  fit();
-  area.addEventListener("input", fit);
+  const panel = document.getElementById("bibleMedPanel");
+  if(!panel || panel.hidden || panel.classList.contains("collapsed")) return;
+  const body = panel.querySelector(".bible-med-body");
+  const keep = body ? body.scrollTop : 0;
+  if(typeof BibleMeditation!=="undefined" && typeof BibleMeditation.fitTextareaHeight==="function"){
+    BibleMeditation.fitTextareaHeight(area, 110);
+  } else {
+    area.style.height = "0px";
+    const borders = Math.max(0, area.offsetHeight - area.clientHeight);
+    area.style.height = Math.max(area.scrollHeight + borders, 110) + "px";
+  }
+  if(body) body.scrollTop = keep;
+}
+function fitBibleMeditationAreas(){
+  const panel = document.getElementById("bibleMedPanel");
+  if(!panel || panel.hidden || panel.classList.contains("collapsed")) return;
+  panel.querySelectorAll("textarea").forEach(fitBibleMeditationArea);
 }
 function openBibleMeditationPanel(opts){
   const options = opts || {};
@@ -7568,6 +7586,8 @@ if(typeof BibleMeditation!=="undefined"){
     getBackground: ()=> document.getElementById("modalBody")
   });
 }
+window.addEventListener("resize", ()=> fitBibleMeditationAreas());
+if(window.visualViewport) window.visualViewport.addEventListener("resize", ()=> fitBibleMeditationAreas());
 auth.onAuthStateChanged(async (user)=>{
   document.getElementById("authLoading").style.display = "none";
   resetSession();
