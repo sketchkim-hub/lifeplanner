@@ -134,6 +134,11 @@ input,textarea,select{font-family:inherit;}
 .pep-sync-actions{display:flex;flex-wrap:wrap;gap:6px;}
 .pep-sync-msg{flex:1 1 100%;font-size:12.5px;color:var(--brick);line-height:1.5;margin:0;}
 .pep-sync-note{flex:1 1 100%;font-size:12.5px;color:var(--ink-soft);line-height:1.5;margin:0;}
+.pep-dolist{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);}
+.pep-dolist-head{font-size:12.5px;font-weight:800;color:var(--navy);}
+.pep-dolist-hint{margin:4px 0 6px;font-size:12px;color:var(--ink-soft);line-height:1.45;}
+.pep-todo-dot{cursor:default;pointer-events:none;}
+.pep-todo-dot:active{transform:none;}
 .pepnote-card{max-width:100%;min-width:0;overflow:hidden;}
 .pepnote-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;}
 .pepnote-head .section-desc{margin-bottom:0;}
@@ -1526,6 +1531,7 @@ function defaultUi(){
   };
 }
 let ui = defaultUi();
+let openDayModalDate = "";
 let recognition = null;
 let voiceGen = 0;
 // 클라우드에서 기록을 정상적으로 불러온 뒤에만 true. false인 동안에는 저장을 막아서
@@ -4850,11 +4856,24 @@ function listRangeLabel(){
   }
   return `${ui.calYear}년 ${ui.calMonth+1}월 전체`;
 }
+function pepDolistFor(dateKey){
+  if(typeof PepnoteSync==="undefined" || typeof PepnoteSync.getPepDolist!=="function") return [];
+  return PepnoteSync.getPepDolist(dateKey) || [];
+}
+function pepHasTodo(dateKey){
+  return pepDolistFor(dateKey).length > 0;
+}
+function renderPepDolistGroup(dateKey){
+  if(typeof PepnoteSync==="undefined" || typeof PepnoteSync.pepDolistGroupHtml!=="function") return "";
+  return PepnoteSync.pepDolistGroupHtml(dateKey, pepDolistFor(dateKey));
+}
 function renderDayTodoBlock(dateKey){
   const e = state.dailyEntries[dateKey];
   const todos = (e && e.todos) || [];
+  const pep = pepDolistFor(dateKey);
   const done = todos.filter(t=>t.status==="done").length;
   const pct = todos.length ? Math.round((done/todos.length)*100) : 0;
+  const emptyLp = !todos.length;
   return `<div class="todo-day-block">
     <div class="todo-day-header">
       <span>${fmtDateKor(dateKey)}${dateKey===dstr(TODAY)?' <span class="badge gold">오늘</span>':""}</span>
@@ -4868,7 +4887,8 @@ function renderDayTodoBlock(dateKey){
         <span class="todo-title2 ${t.status==="done"?"done-text2":""}">${escapeHtml(t.title)}</span>
         ${t.status==="doing"?'<span class="doing-tag">진행 중</span>':""}
       </div>`;
-    }).join("") : `<div class="empty" style="padding:8px;font-size:12px;">할 일 없음</div>`}
+    }).join("") : (pep.length ? "" : `<div class="empty" style="padding:8px;font-size:12px;">할 일 없음</div>`)}
+    ${renderPepDolistGroup(dateKey)}
   </div>`;
 }
 function renderTodoListView(){
@@ -4889,7 +4909,7 @@ function renderTodoListView(){
   for(let d=1; d<=daysInMonth; d++){
     const key = `${prefix}-${String(d).padStart(2,"0")}`;
     const e = state.dailyEntries[key];
-    if(e && e.todos && e.todos.length) blocks.push(renderDayTodoBlock(key));
+    if((e && e.todos && e.todos.length) || pepHasTodo(key)) blocks.push(renderDayTodoBlock(key));
   }
   return blocks.length ? blocks.join("") : `<div class="empty">이번 달에 등록된 할 일이 없어요.</div>`;
 }
@@ -5034,7 +5054,7 @@ function bindCalendar(){
     const hasQt = dayJournal.some(j=>j.qt||j.verse||j.prayer);
     const hasGrace = dayJournal.some(j=>j.grace||j.application);
     const hasEvent = entry && entry.events && entry.events.length;
-    const hasTodo = entry && entry.todos && entry.todos.length;
+    const hasTodo = (entry && entry.todos && entry.todos.length) || pepHasTodo(dateKey);
     const hasFel = state.fellowship.some(f=>f.date===dateKey);
     const hols = (typeof CalendarHolidays!=="undefined") ? CalendarHolidays.on(dateKey) : [];
     const dow = (typeof CalendarHolidays!=="undefined") ? CalendarHolidays.weekday(dateKey) : 0;
@@ -5065,16 +5085,76 @@ function bindCalendar(){
   if(lp) lp.addEventListener("click",()=>{ if(ui.listMode==="month") return; shiftListRef(-1); renderAll(); });
   if(ln) ln.addEventListener("click",()=>{ if(ui.listMode==="month") return; shiftListRef(1); renderAll(); });
   if(typeof PepnoteSync!=="undefined") PepnoteSync.bindHost(document.getElementById("panels"));
-  document.querySelectorAll("[data-lcyc]").forEach(b=>b.addEventListener("click",()=>{
-    const [dateKey,id] = b.dataset.lcyc.split("|");
-    const before = snapshotGamify();
-    const e = ensureEntry(dateKey);
-    const t = e.todos.find(x=>x.id===id);
-    t.status = nextStatus(t.status);
-    persist("dailyEntries");
-    renderAll();
-    announceGamify(before);
-  }));
+  bindTodoListClicks();
+  syncPepDolistWatch();
+}
+function bindTodoListClicks(){
+  document.querySelectorAll("[data-lcyc]").forEach(b=>{
+    if(b.dataset.lcycBound) return;
+    b.dataset.lcycBound = "1";
+    b.addEventListener("click",()=>{
+      const [dateKey,id] = b.dataset.lcyc.split("|");
+      const before = snapshotGamify();
+      const e = ensureEntry(dateKey);
+      const t = e.todos.find(x=>x.id===id);
+      t.status = nextStatus(t.status);
+      persist("dailyEntries");
+      renderAll();
+      announceGamify(before);
+    });
+  });
+}
+function pepWatchDates(){
+  const dates = [];
+  const seen = {};
+  const add = (d)=>{ if(d && !seen[d]){ seen[d]=true; dates.push(d); } };
+  const prefix = `${ui.calYear}-${String(ui.calMonth+1).padStart(2,"0")}`;
+  const daysInMonth = new Date(ui.calYear, ui.calMonth+1, 0).getDate();
+  for(let d=1; d<=daysInMonth; d++) add(`${prefix}-${String(d).padStart(2,"0")}`);
+  if(ui.listMode==="day") add(ui.listRefDate);
+  if(ui.listMode==="week"){
+    const {start} = getWeekRange(ui.listRefDate);
+    for(let i=0;i<7;i++){
+      const d = new Date(start); d.setDate(start.getDate()+i);
+      add(dstr(d));
+    }
+  }
+  if(openDayModalDate) add(openDayModalDate);
+  return dates;
+}
+function syncPepDolistWatch(){
+  if(typeof PepnoteSync==="undefined" || typeof PepnoteSync.watchPepWeeks!=="function") return;
+  PepnoteSync.watchPepWeeks(pepWatchDates());
+}
+function refreshPepCalendarUi(){
+  if(ui.tab!=="calendar") return;
+  document.querySelectorAll("#calGrid .cal-cell[data-date]").forEach(cell=>{
+    const dateKey = cell.getAttribute("data-date");
+    const dots = cell.querySelector(".cal-dots");
+    if(!dots) return;
+    const entry = state.dailyEntries[dateKey];
+    const hasTodo = (entry && entry.todos && entry.todos.length) || pepHasTodo(dateKey);
+    let dot = dots.querySelector(".dot-todo");
+    if(hasTodo && !dot){
+      dot = document.createElement("span");
+      dot.className = "cal-dot dot-todo";
+      const fel = dots.querySelector(".dot-fel");
+      const memo = dots.querySelector(".cal-memo-mark");
+      dots.insertBefore(dot, fel || memo || null);
+    }else if(!hasTodo && dot){
+      dot.remove();
+    }
+  });
+  const list = document.getElementById("todoListView");
+  if(list){
+    list.innerHTML = renderTodoListView();
+    bindTodoListClicks();
+  }
+  const modal = document.getElementById("pepDolistModal");
+  if(modal && openDayModalDate){
+    modal.innerHTML = renderPepDolistGroup(openDayModalDate);
+    modal.hidden = !pepHasTodo(openDayModalDate);
+  }
 }
 function renderEventItems(dateKey){
   const e = ensureEntry(dateKey);
@@ -5147,7 +5227,9 @@ function renderQtItems(dateKey){
   }).join("");
 }
 function openDayModal(dateKey){
+  openDayModalDate = dateKey;
   const e = ensureEntry(dateKey);
+  syncPepDolistWatch();
   document.getElementById("modalBody").innerHTML = `
     <div class="modal-head"><h3>${fmtDateKor(dateKey)}</h3><button class="close-x" id="modalClose">✕</button></div>
     <div class="day-section">
@@ -5169,6 +5251,7 @@ function openDayModal(dateKey){
         <button class="btn gold small" id="openAddTodo">+ 할 일 추가</button>
       </div>
       <div id="todoList">${renderTodoItems(dateKey)}</div>
+      <div id="pepDolistModal" data-pep-modal-date="${escapeAttr(dateKey)}" ${pepHasTodo(dateKey)?"":"hidden"}>${renderPepDolistGroup(dateKey)}</div>
     </div>
 
     <div class="day-section">
@@ -6160,6 +6243,7 @@ function closeModal(){
   clearVerseCopySelection();
   hideBibleMeditationPanel(true);
   document.getElementById("modalBackdrop").classList.remove("open");
+  openDayModalDate = "";
 }
 function requestCloseModal(){
   if(typeof stopTTS==="function" && ttsState && ttsState.playing) stopTTS();
@@ -7702,6 +7786,9 @@ function renderAll(){
     case "pepnote": html = renderPepnote(); break;
   }
   panels.innerHTML = `<div class="panel active">${html}</div>`;
+  if(ui.tab!=="calendar" && typeof PepnoteSync!=="undefined" && typeof PepnoteSync.stopPepWatch==="function"){
+    PepnoteSync.stopPepWatch();
+  }
   switch(ui.tab){
     case "home": bindHome(); break;
     case "bible": bindBible(); break;
@@ -7810,6 +7897,7 @@ function resetSession(){
   document.getElementById("modalBody").innerHTML = "";
   document.getElementById("panels").innerHTML = "";
   document.getElementById("tabbar").innerHTML = "";
+  if(typeof PepnoteSync!=="undefined" && typeof PepnoteSync.clearPepDolist==="function") PepnoteSync.clearPepDolist();
 }
 function showDataStatus(mode){
   const box = document.getElementById("dataStatus");
@@ -7858,6 +7946,10 @@ if(typeof PepnoteSync!=="undefined"){
     showToast: showToast,
     onOpenPepnote: function(){ openPepnoteFromCalendar(); }
   });
+  PepnoteSync.onPepAuth(function(){
+    if(ui.tab==="calendar") syncPepDolistWatch();
+  });
+  PepnoteSync.onPepDolist(function(){ refreshPepCalendarUi(); });
 }
 installVerseLongPress();
 if(typeof BibleMeditation!=="undefined"){

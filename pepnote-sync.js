@@ -3,6 +3,7 @@
    라이프플래너 -> 펩노트만 쓰고, 펩노트 파일은 바꾸지 않아요.
    월간 days / 주간 events·dolist 안에서 [LP] 줄과 lp_ 일정만 갈아끼우고
    사용자가 펩노트에 직접 적은 글은 그대로 둡니다.
+   캘린더는 펩노트 DO LIST를 읽기만 해서 보여 주고, 라이프플래너 기록에는 넣지 않아요.
    문서 모양은 { data: JSON 문자열, updatedAt: 밀리초 } 두 칸만 허용해요.
    브라우저 스크립트와 Node 테스트가 같은 함수를 씁니다.
 */
@@ -30,6 +31,8 @@
   const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
   const DEBOUNCE_MS = 700;
   const NATIVE_NOTE = "Google 연동은 지금 웹 버전에서만 지원해요. 브라우저에서 라이프플래너를 열어 주세요. 펩노트 메뉴는 앱에서도 열 수 있어요.";
+  /* 펩노트 doneDolist와 같아요. 줄 앞 공백 뒤에 ✓ ✔ ☑ [x] 또는 v+공백이면 완료예요. */
+  const DONE_DOLIST_RE = /^\s*(✓|✔|☑|\[x\]|v\s)/i;
 
   function pad2(n) {
     return n < 10 ? "0" + n : String(n);
@@ -357,6 +360,107 @@
     return { months: months, weeks: weeks };
   }
 
+  function isDoneDolistLine(line) {
+    return DONE_DOLIST_RE.test(String(line == null ? "" : line));
+  }
+
+  function dolistTitle(line) {
+    const raw = String(line == null ? "" : line);
+    const trimmed = raw.trim();
+    if (!isDoneDolistLine(raw)) return trimmed;
+    const stripped = trimmed.replace(/^(✓|✔|☑|\[x\]|v)\s*/i, "").trim();
+    return stripped || trimmed;
+  }
+
+  function dateFromWeekDay(weekId, key) {
+    const idx = DAY_KEYS.indexOf(key);
+    const p = parseDate(weekId);
+    if (idx < 0 || !p) return "";
+    const dt = new Date(p.utc.getTime());
+    dt.setUTCDate(dt.getUTCDate() + idx);
+    return formatUtc(dt);
+  }
+
+  function datesForWeek(weekId) {
+    const out = [];
+    for (let i = 0; i < DAY_KEYS.length; i++) {
+      const dateStr = dateFromWeekDay(weekId, DAY_KEYS[i]);
+      if (dateStr) out.push(dateStr);
+    }
+    return out;
+  }
+
+  function weekObjectFromDoc(weekDoc) {
+    if (weekDoc == null) return {};
+    if (typeof weekDoc === "string") {
+      const parsed = parseStored({ data: weekDoc });
+      return parsed.ok ? parsed.value : {};
+    }
+    if (typeof weekDoc !== "object" || Array.isArray(weekDoc)) return {};
+    if (typeof weekDoc.data === "string" || (weekDoc.data == null && Object.prototype.hasOwnProperty.call(weekDoc, "updatedAt"))) {
+      const parsed = parseStored(weekDoc);
+      return parsed.ok ? parsed.value : {};
+    }
+    return weekDoc;
+  }
+
+  /* 주간 문서에서 DO LIST만 날짜별로 꺼내요. [LP] 줄은 라이프플래너가 보낸 것이라 빼요. */
+  function extractPepDolist(weekDoc, weekId) {
+    const out = {};
+    if (checkWeekId(weekId)) return out;
+    const obj = weekObjectFromDoc(weekDoc);
+    const dolist = obj && obj.dolist && typeof obj.dolist === "object" && !Array.isArray(obj.dolist) ? obj.dolist : {};
+    DAY_KEYS.forEach(function (key) {
+      const dateStr = dateFromWeekDay(weekId, key);
+      if (!dateStr) return;
+      const raw = typeof dolist[key] === "string" ? dolist[key].replace(/\r\n/g, "\n") : "";
+      if (!raw) return;
+      const items = [];
+      raw.split("\n").forEach(function (line, idx) {
+        if (typeof line !== "string") return;
+        if (line.indexOf(LP_PREFIX) === 0) return;
+        if (line.trim() === "") return;
+        items.push({
+          id: "pep_" + dateStr + "_" + idx,
+          title: dolistTitle(line),
+          done: isDoneDolistLine(line)
+        });
+      });
+      if (items.length) out[dateStr] = items;
+    });
+    return out;
+  }
+
+  function weekIdsForDates(dates) {
+    const seen = {};
+    const out = [];
+    (dates || []).forEach(function (dateStr) {
+      const wid = sundayWeekId(dateStr);
+      if (!wid || seen[wid] || checkWeekId(wid)) return;
+      seen[wid] = true;
+      out.push(wid);
+    });
+    return out;
+  }
+
+  function pepDolistGroupHtml(dateKey, items) {
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return "";
+    const rows = list.map(function (item) {
+      const done = !!(item && item.done);
+      const title = item && item.title != null ? item.title : "";
+      return '<div class="todo-row2 pep-todo-row">' +
+        '<span class="todo-dot pep-todo-dot ' + (done ? "state-done" : "state-todo") + '" aria-hidden="true"></span>' +
+        '<span class="todo-title2' + (done ? " done-text2" : "") + '">' + escapeHtml(title) + "</span>" +
+        "</div>";
+    }).join("");
+    return '<div class="pep-dolist" data-pep-dolist-date="' + escapeHtml(dateKey || "") + '">' +
+      '<div class="pep-dolist-head">펩노트</div>' +
+      '<p class="pep-dolist-hint">읽기만 할 수 있어요. 고치거나 체크하려면 펩노트에서 해 주세요.</p>' +
+      rows +
+      "</div>";
+  }
+
   function parseStored(docData) {
     if (!docData || typeof docData !== "object") return { ok: true, value: {} };
     if (docData.data == null || docData.data === "") return { ok: true, value: {} };
@@ -432,6 +536,14 @@
   let lastMessage = "";
   let editorApi = null;
   const authWatchers = [];
+  const dolistWatchers = [];
+  let dolistCache = {};
+  let weekUnsubs = {};
+  let dolistSession = 0;
+  let dolistUid = "";
+  let lastWatchDates = [];
+  let lastWatchCb = null;
+  let watching = false;
 
   function isNative() {
     try {
@@ -512,7 +624,7 @@
     if (!user) {
       const note = native
         ? '<p class="pep-sync-note">' + escapeHtml(NATIVE_NOTE) + "</p>"
-        : "";
+        : '<p class="pep-sync-note">연결하면 펩노트 DO LIST를 캘린더에서 함께 볼 수 있어요.</p>';
       const connect = native
         ? ""
         : '<button type="button" class="btn outline small" data-pep-connect>Google로 펩노트 연결</button>';
@@ -523,8 +635,13 @@
     }
     const email = user.email || "Google 계정";
     const verified = user.emailVerified === true ? "" : " · 이메일 인증 필요";
+    const life = lifeUser();
+    const mismatch = life && life.email && user.email && life.email !== user.email
+      ? '<p class="pep-sync-note">캘린더에는 연결된 펩노트 계정(' + escapeHtml(user.email) + ")의 DO LIST가 보여요.</p>"
+      : '<p class="pep-sync-note">펩노트 DO LIST는 캘린더에 읽기 전용으로 보여요. 수정은 펩노트에서 해 주세요.</p>';
     return '<div class="pep-sync" data-pep-sync' + jumpAttr + '>' +
       '<div class="pep-sync-text">펩노트 연결됨 (' + escapeHtml(email) + ")" + verified + "</div>" +
+      mismatch +
       '<div class="pep-sync-actions">' +
       jumpBtn +
       '<button type="button" class="btn gold small" data-pep-sync-now>지금 동기화</button>' +
@@ -585,6 +702,7 @@
         refreshBars();
         emitAuth();
         if (canWrite() && dirty.size) flushDirty();
+        resumePepWatch();
       });
     }
     return Promise.resolve(pepAuth);
@@ -727,6 +845,7 @@
   }
 
   function disconnect() {
+    clearPepDolist();
     if (!pepAuth) {
       refreshBars();
       return Promise.resolve();
@@ -780,6 +899,7 @@
     baseline = null;
     dirty = new Set();
     clearTimeout(timer);
+    clearPepDolist();
     if (!shouldDropPep || !pepAuth) return;
     pepAuth.signOut().catch(function () {});
   }
@@ -800,6 +920,18 @@
 
   function emitAuth() {
     const user = (pepAuth && pepAuth.currentUser) || null;
+    const uid = user && user.uid ? String(user.uid) : "";
+    if (uid !== dolistUid) {
+      const keepWatch = watching;
+      const keepDates = lastWatchDates.slice();
+      const keepCb = lastWatchCb;
+      stopPepWatch();
+      dolistCache = {};
+      dolistSession += 1;
+      dolistUid = uid;
+      emitDolist();
+      if (keepWatch && keepDates.length && uid) watchPepWeeks(keepDates, keepCb);
+    }
     authWatchers.forEach(function (fn) {
       try { fn(user); } catch (e) { /* ignore */ }
     });
@@ -902,6 +1034,142 @@
     return saveWith("weeks", sundayStr, "applyWeekPatch", patch);
   }
 
+  function emitDolist() {
+    dolistWatchers.forEach(function (fn) {
+      try { fn(); } catch (e) { /* ignore */ }
+    });
+    if (typeof lastWatchCb === "function") {
+      try { lastWatchCb(); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function onPepDolist(fn) {
+    if (typeof fn === "function") dolistWatchers.push(fn);
+  }
+
+  function unsubWeek(weekId) {
+    const stop = weekUnsubs[weekId];
+    if (typeof stop === "function") {
+      try { stop(); } catch (e) { /* ignore */ }
+    }
+    delete weekUnsubs[weekId];
+  }
+
+  function stopPepWatch() {
+    Object.keys(weekUnsubs).forEach(unsubWeek);
+    weekUnsubs = {};
+    watching = false;
+  }
+
+  function dropWeekCache(weekId) {
+    datesForWeek(weekId).forEach(function (dateStr) {
+      delete dolistCache[dateStr];
+    });
+  }
+
+  function putWeekCache(weekId, weekDoc) {
+    const extracted = extractPepDolist(weekDoc, weekId);
+    datesForWeek(weekId).forEach(function (dateStr) {
+      if (extracted[dateStr] && extracted[dateStr].length) dolistCache[dateStr] = extracted[dateStr];
+      else delete dolistCache[dateStr];
+    });
+  }
+
+  function applyPepWeekDoc(weekId, weekDoc, session, uid) {
+    if (session != null && session !== dolistSession) return false;
+    if (uid && dolistUid && uid !== dolistUid) return false;
+    if (checkWeekId(weekId)) return false;
+    putWeekCache(weekId, weekDoc);
+    emitDolist();
+    return true;
+  }
+
+  function getPepDolist(dateStr) {
+    const list = dolistCache[dateStr];
+    return Array.isArray(list) ? list.map(function (item) {
+      return { id: item.id, title: item.title, done: !!item.done };
+    }) : [];
+  }
+
+  function pepHasDolist(dateStr) {
+    return getPepDolist(dateStr).length > 0;
+  }
+
+  function clearPepDolist() {
+    stopPepWatch();
+    dolistCache = {};
+    dolistSession += 1;
+    dolistUid = "";
+    lastWatchDates = [];
+    lastWatchCb = null;
+    emitDolist();
+  }
+
+  function ingestWeekSnap(weekId, snap, session, uid) {
+    if (session !== dolistSession) return;
+    const user = pepAuth && pepAuth.currentUser;
+    if (!user || String(user.uid) !== uid) return;
+    if (!weekUnsubs[weekId]) return;
+    let docData = {};
+    if (snap && snap.exists) docData = snap.data() || {};
+    const parsed = parseStored(docData);
+    if (!parsed.ok) return;
+    putWeekCache(weekId, parsed.value);
+    emitDolist();
+  }
+
+  function subscribeWeek(weekId, session, uid) {
+    if (weekUnsubs[weekId] || !pepDb) return;
+    const ref = pepDb.collection("users").doc(uid).collection("weeks").doc(weekId);
+    weekUnsubs[weekId] = ref.onSnapshot(function (snap) {
+      ingestWeekSnap(weekId, snap, session, uid);
+    }, function () { /* 읽기 실패 시 이전 목록을 유지해요 */ });
+  }
+
+  function watchPepWeeks(dates, callback) {
+    lastWatchDates = Array.isArray(dates) ? dates.slice() : [];
+    lastWatchCb = typeof callback === "function" ? callback : lastWatchCb;
+    watching = true;
+    const sessionAtStart = dolistSession;
+    return ensure().then(function () {
+      if (!watching || sessionAtStart !== dolistSession) return;
+      const user = pepAuth && pepAuth.currentUser;
+      if (!user) {
+        Object.keys(weekUnsubs).forEach(unsubWeek);
+        weekUnsubs = {};
+        if (Object.keys(dolistCache).length) {
+          dolistCache = {};
+          emitDolist();
+        }
+        return;
+      }
+      const uid = String(user.uid);
+      if (dolistUid && dolistUid !== uid) {
+        dolistCache = {};
+        dolistSession += 1;
+      }
+      dolistUid = uid;
+      const session = dolistSession;
+      const needed = {};
+      weekIdsForDates(lastWatchDates).forEach(function (id) { needed[id] = true; });
+      Object.keys(weekUnsubs).forEach(function (id) {
+        if (!needed[id]) {
+          unsubWeek(id);
+          dropWeekCache(id);
+        }
+      });
+      if (!pepDb) return;
+      Object.keys(needed).forEach(function (weekId) {
+        subscribeWeek(weekId, session, uid);
+      });
+    });
+  }
+
+  function resumePepWatch() {
+    if (!watching || !lastWatchDates.length) return;
+    watchPepWeeks(lastWatchDates, lastWatchCb);
+  }
+
   function install(nextHooks) {
     hooks = nextHooks || hooks || {};
     bindLoginButton();
@@ -934,6 +1202,21 @@
     applyWeekDay: applyWeekDay,
     groupSyncDates: groupSyncDates,
     parseStored: parseStored,
+    isDoneDolistLine: isDoneDolistLine,
+    dolistTitle: dolistTitle,
+    dateFromWeekDay: dateFromWeekDay,
+    datesForWeek: datesForWeek,
+    extractPepDolist: extractPepDolist,
+    weekIdsForDates: weekIdsForDates,
+    pepDolistGroupHtml: pepDolistGroupHtml,
+    getPepDolist: getPepDolist,
+    pepHasDolist: pepHasDolist,
+    watchPepWeeks: watchPepWeeks,
+    stopPepWatch: stopPepWatch,
+    clearPepDolist: clearPepDolist,
+    onPepDolist: onPepDolist,
+    applyPepWeekDoc: applyPepWeekDoc,
+    pepDolistSession: function () { return dolistSession; },
     buildPayload: buildPayload,
     explainError: explainError,
     statusHtml: statusHtml,
