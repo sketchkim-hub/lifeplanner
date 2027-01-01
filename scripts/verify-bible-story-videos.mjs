@@ -1,5 +1,5 @@
 /**
- * 성경이야기 고정 목록: 15개 유효 ID, 묶음 순서, 지연 iframe, 이스케이프.
+ * 비전 영상 고정 목록: 15개 유효 ID, 묶음 순서, 지연 iframe, 이스케이프.
  *
  * Run: node scripts/verify-bible-story-videos.mjs
  */
@@ -143,6 +143,10 @@ assert.match(html, /function renderShortsFeed\(/);
 assert.match(html, /function playBibleStory\(/);
 assert.match(html, /BibleStoryVideos\.renderFeed\(/);
 assert.match(html, /영상의 저작권은 각 채널에 있으며, 유튜브 임베드로만 제공합니다/);
+assert.match(html, /\{id:"shorts", label:"비전 영상"\}/);
+assert.match(html, /🎬 비전 영상/);
+assert.doesNotMatch(html, /성경이야기/);
+assert.doesNotMatch(html, /📖 성경이야기/);
 assert.match(html, /aspect-ratio:16\/9/);
 assert.doesNotMatch(html, /aspect-ratio:9\/16/);
 assert.doesNotMatch(html, /referrerpolicy\s*=\s*["']no-referrer["']/);
@@ -155,9 +159,13 @@ assert.doesNotMatch(sw, /deungbul-cache-v29/);
 assert.match(sw, /\.\/bible-story-videos\.js/);
 assert.doesNotMatch(readme, /YOUTUBE_CONFIG/);
 assert.match(readme, /bible-story-videos\.js/);
+assert.match(readme, /비전 영상/);
+assert.doesNotMatch(readme, /성경이야기/);
 assert.match(privacy, /YouTube \(Google\)/);
-assert.match(privacy, /성경이야기/);
+assert.match(privacy, /비전 영상/);
+assert.doesNotMatch(privacy, /성경이야기/);
 assert.match(privacy, /개인정보 보호 강화 모드/);
+assert.doesNotMatch(videosJs, /성경이야기/);
 
 console.log("verify-bible-story-videos: list ok (15 unique IDs, grouping, escaping)");
 
@@ -341,6 +349,8 @@ try {
       playCount: document.querySelectorAll("[data-shorts-play]").length,
       intro: document.querySelector(".section-desc") ? document.querySelector(".section-desc").textContent : "",
       note: document.querySelector(".shorts-copy") ? document.querySelector(".shorts-copy").textContent : "",
+      tabLabel: tab ? tab.textContent : "",
+      sectionTitle: document.querySelector(".section-title") ? document.querySelector(".section-title").textContent : "",
       firstId: first ? first.getAttribute("data-shorts-id") : "",
       firstTitle: first ? first.querySelector(".shorts-title").textContent : "",
       firstThumb: first ? first.querySelector("img") && first.querySelector("img").getAttribute("src") : "",
@@ -353,6 +363,8 @@ try {
   })()`);
 
   assert.deepEqual(opened.headings, ["추천 · 도슨 트로트맨", "네비게이토 비전·훈련", "세계비전 훈련"]);
+  assert.equal(opened.tabLabel, "비전 영상");
+  assert.equal(opened.sectionTitle, "🎬 비전 영상");
   assert.equal(opened.cardCount, 15);
   assert.equal(opened.iframeCount, 0);
   assert.equal(opened.playCount, 15);
@@ -376,7 +388,7 @@ try {
     return true;
   })()`);
   await delay(400);
-  await saveShot(send, "shorts-tab-after-mobile.png");
+  await saveShot(send, "vision-videos-tab-mobile.png");
 
   await evaluate(`document.querySelector('[data-shorts-play="VQ_dVYTjLb0"]').click()`);
   const played = await evaluate(`(() => {

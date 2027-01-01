@@ -302,9 +302,9 @@ service cloud.firestore {
 
 ---
 
-## 5. 성경이야기 (유튜브 영상)
+## 5. 비전 영상 (유튜브 영상)
 
-"성경이야기" 탭은 `bible-story-videos.js`에 적어 둔 고정 목록을 보여 줘요.
+"비전 영상" 탭은 `bible-story-videos.js`에 적어 둔 고정 목록을 보여 줘요.
 유튜브 데이터 API 키나 재생목록 ID는 필요 없어요.
 
 목록은 세 묶음입니다.
@@ -331,7 +331,7 @@ service cloud.firestore {
 ## 파일 구성
 ```
 index.html                 앱 본체 (웹과 안드로이드가 같은 파일)
-bible-story-videos.js      성경이야기 탭의 고정 유튜브 영상 목록
+bible-story-videos.js      비전 영상 탭의 고정 유튜브 영상 목록
 bible/                     개역한글 책별 JSON과 NOTICE. 앱 번들에 같이 들어감
 native-shell.js            Capacitor에서만 동작하는 링크·뒤로가기 처리 (웹에서는 아무 것도 안 함)
 manifest.json              PWA 매니페스트

@@ -701,7 +701,7 @@ input,textarea,select{font-family:inherit;}
 .quote-card span{font-size:12px;color:var(--gold);font-weight:700;}
 .quote-source{margin-top:6px;font-size:11px;line-height:1.45;color:var(--ink-soft);font-weight:400;}
 
-/* ---------- 성경이야기 ---------- */
+/* ---------- 비전 영상 ---------- */
 .shorts-section{margin:0 0 22px;}
 .shorts-section:last-child{margin-bottom:0;}
 .shorts-heading{font-family:'Noto Serif KR',serif;font-size:15px;font-weight:700;color:var(--navy);margin:0 0 10px;}
@@ -2111,7 +2111,7 @@ const TABS = [
   {id:"badges", label:"배지·포인트"},
   {id:"shop", label:"추천 상품"},
   {id:"quotes", label:"영적 명언"},
-  {id:"shorts", label:"성경이야기"},
+  {id:"shorts", label:"비전 영상"},
   {id:"account", label:"계정"},
   {id:"pepnote", label:"펩노트"}
 ];
@@ -7505,7 +7505,7 @@ function bindQuotes(){
 }
 
 /* =========================================================
-   성경이야기 (네비게이토 · 도슨 트로트맨 · 세계비전 영상)
+   비전 영상 (네비게이토 · 도슨 트로트맨 · 세계비전 영상)
    ========================================================= */
 function renderShorts(){
   const intro = (typeof BibleStoryVideos!=="undefined" && BibleStoryVideos.INTRO)
@@ -7516,7 +7516,7 @@ function renderShorts(){
     : "영상의 저작권은 각 채널에 있으며, 유튜브 임베드로만 제공합니다.";
   return `
   <div class="card">
-    <div class="section-title">📖 성경이야기</div>
+    <div class="section-title">🎬 비전 영상</div>
     <p class="section-desc">${escapeHtml(intro)}</p>
     <div id="shortsFeed">${renderShortsFeed()}</div>
     <p class="shorts-copy">${escapeHtml(note)}</p>
