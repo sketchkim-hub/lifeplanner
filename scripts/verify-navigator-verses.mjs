@@ -90,7 +90,7 @@ assert.match(html, /fetch\("navigator-verses\.json"\)/);
 assert.match(html, /id="memSeriesPicker"/);
 assert.match(html, /id="memAttribution"/);
 assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다\./);
-assert.match(sw, /deungbul-cache-v29/);
+assert.match(sw, /deungbul-cache-v31/);
 assert.doesNotMatch(sw, /deungbul-cache-v26/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);
 assert.doesNotMatch(sw, /deungbul-cache-v27/);

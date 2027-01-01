@@ -701,12 +701,43 @@ input,textarea,select{font-family:inherit;}
 .quote-card span{font-size:12px;color:var(--gold);font-weight:700;}
 .quote-source{margin-top:6px;font-size:11px;line-height:1.45;color:var(--ink-soft);font-weight:400;}
 
-/* ---------- 성경이야기 (숏폼) ---------- */
-.shorts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;}
+/* ---------- 성경이야기 ---------- */
+.shorts-section{margin:0 0 22px;}
+.shorts-section:last-child{margin-bottom:0;}
+.shorts-heading{font-family:'Noto Serif KR',serif;font-size:15px;font-weight:700;color:var(--navy);margin:0 0 10px;}
+.shorts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;}
 .shorts-card{border:1px solid var(--line);background:var(--card);border-radius:14px;overflow:hidden;box-shadow:var(--shadow);}
-.shorts-embed{position:relative;width:100%;aspect-ratio:9/16;background:#000;}
+.shorts-embed{position:relative;width:100%;aspect-ratio:16/9;background:#000;}
 .shorts-embed iframe{position:absolute;inset:0;width:100%;height:100%;border:none;}
-.shorts-title{padding:10px 12px;font-size:12.5px;color:var(--ink);line-height:1.5;}
+.shorts-play{position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;border:none;background:#111;cursor:pointer;}
+.shorts-play img{display:block;width:100%;height:100%;object-fit:cover;}
+.shorts-play-icon{
+  position:absolute;left:50%;top:50%;width:54px;height:38px;margin:-19px 0 0 -27px;
+  border-radius:10px;background:rgba(20,20,20,0.78);
+}
+.shorts-play-icon::after{
+  content:"";position:absolute;left:21px;top:10px;
+  border-style:solid;border-width:9px 0 9px 16px;border-color:transparent transparent transparent #fff;
+}
+.shorts-play:hover .shorts-play-icon,.shorts-play:focus-visible .shorts-play-icon{background:#c00;}
+.shorts-play:focus-visible{outline:2px solid var(--gold-soft);outline-offset:-2px;}
+.shorts-duration{
+  position:absolute;right:8px;bottom:8px;padding:2px 6px;border-radius:4px;
+  background:rgba(0,0,0,0.78);color:#fff;font-size:11px;font-weight:700;letter-spacing:0.02em;
+}
+.shorts-body{padding:10px 12px 12px;}
+.shorts-title{font-size:13px;color:var(--ink);line-height:1.5;font-weight:600;}
+.shorts-meta{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:12px;color:var(--ink-soft);}
+.shorts-channel{min-width:0;}
+.shorts-duration-text{flex:none;font-variant-numeric:tabular-nums;}
+.shorts-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.shorts-badge{
+  display:inline-block;padding:2px 7px;border-radius:999px;border:1px solid var(--line);
+  background:rgba(184,134,62,0.1);color:var(--navy-soft);font-size:11px;font-weight:700;
+}
+.shorts-yt{display:inline-block;margin-top:8px;font-size:12.5px;font-weight:700;color:var(--gold);text-decoration:none;}
+.shorts-yt:hover{text-decoration:underline;}
+.shorts-copy{margin:14px 0 0;font-size:12px;line-height:1.55;color:var(--ink-soft);}
 
 /* ---------- Bible text ---------- */
 .notice{
@@ -1093,7 +1124,7 @@ html[data-theme="dark"] .verse.hl-pink{background:rgba(176,96,130,0.55);}
   .day-section-head{flex-wrap:wrap;}
   .todo-row{font-size:12.5px;gap:7px;}
 
-  .quiz-card, .quote-grid, .product-grid, .badge-grid{gap:10px;}
+  .quiz-card, .quote-grid, .product-grid, .badge-grid, .shorts-grid{gap:10px;}
   .badge-card{padding:13px 14px;}
 
   .flip-card{min-height:130px;}
@@ -1301,6 +1332,7 @@ body.pv-open{overflow:hidden;}
 <script src="pepnote-panel.js"></script>
 <script src="memo-select.js"></script>
 <script src="quotes-data.js"></script>
+<script src="bible-story-videos.js"></script>
 <script src="recite-test.js"></script>
 <script>
 /* =========================================================
@@ -1344,16 +1376,6 @@ function storedThemeOwner(){
   try{ const t = JSON.parse(localStorage.getItem("lp_theme")||"null"); return t ? t.uid : null; }catch(e){ return null; }
 }
 const CONTACT_EMAIL = "kimsketch@naver.com";
-
-/* =========================================================
-   유튜브 숏폼 설정
-   ⚠️ 아래 값을 본인의 유튜브 데이터 API v3 키와, 숏폼을 모아둔
-   재생목록(플레이리스트) ID로 교체하세요. (README_배포가이드.md 참고)
-   ========================================================= */
-const YOUTUBE_CONFIG = {
-  apiKey: "YOUR_YOUTUBE_API_KEY",
-  playlistId: "YOUR_PLAYLIST_ID"
-};
 
 /* =========================================================
    데이터
@@ -7483,62 +7505,43 @@ function bindQuotes(){
 }
 
 /* =========================================================
-   성경이야기 (유튜브 재생목록 연동, 숏폼)
+   성경이야기 (네비게이토 · 도슨 트로트맨 · 세계비전 영상)
    ========================================================= */
-let shortsCache = null;
 function renderShorts(){
+  const intro = (typeof BibleStoryVideos!=="undefined" && BibleStoryVideos.INTRO)
+    ? BibleStoryVideos.INTRO
+    : "네비게이토와 도슨 트로트맨의 제자훈련, 세계비전을 다룬 영상을 모았어요.";
+  const note = (typeof BibleStoryVideos!=="undefined" && BibleStoryVideos.COPYRIGHT_NOTE)
+    ? BibleStoryVideos.COPYRIGHT_NOTE
+    : "영상의 저작권은 각 채널에 있으며, 유튜브 임베드로만 제공합니다.";
   return `
   <div class="card">
     <div class="section-title">📖 성경이야기</div>
-    <p class="section-desc">성경 속 이야기를 1분 안팎의 짧은 영상으로 만나보는 코너예요. 유튜브 재생목록에 새 숏폼을 올리면 여기에도 자동으로 나타나요.</p>
-    <div id="shortsFeed"></div>
+    <p class="section-desc">${escapeHtml(intro)}</p>
+    <div id="shortsFeed">${renderShortsFeed()}</div>
+    <p class="shorts-copy">${escapeHtml(note)}</p>
   </div>`;
 }
 function bindShorts(){
   const feedEl = document.getElementById("shortsFeed");
   if(!feedEl) return;
-  if(shortsCache){ feedEl.innerHTML = renderShortsFeed(shortsCache); return; }
-  loadShorts();
+  feedEl.querySelectorAll("[data-shorts-play]").forEach(btn=>{
+    btn.addEventListener("click",()=> playBibleStory(btn.getAttribute("data-shorts-play")));
+  });
 }
-async function loadShorts(){
-  const feedEl = document.getElementById("shortsFeed");
-  if(!feedEl) return;
-  if(YOUTUBE_CONFIG.apiKey==="YOUR_YOUTUBE_API_KEY" || YOUTUBE_CONFIG.playlistId==="YOUR_PLAYLIST_ID"){
-    feedEl.innerHTML = isAdmin()
-      ? `<div class="notice">유튜브 연동이 아직 설정되지 않았어요. <code>index.html</code> 상단의 <code>YOUTUBE_CONFIG</code>에 유튜브 데이터 API 키와 재생목록 ID를 넣어주세요. (README_배포가이드.md 참고)</div>`
-      : `<div class="empty">성경이야기를 준비 중이에요. 곧 만나보실 수 있어요!</div>`;
-    return;
+function renderShortsFeed(){
+  if(typeof BibleStoryVideos==="undefined"){
+    return `<div class="empty">영상 목록을 불러오지 못했어요.</div>`;
   }
-  feedEl.innerHTML = `<div class="empty">영상을 불러오는 중…</div>`;
-  try{
-    const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=25&playlistId=${encodeURIComponent(YOUTUBE_CONFIG.playlistId)}&key=${encodeURIComponent(YOUTUBE_CONFIG.apiKey)}`;
-    const res = await fetch(url);
-    if(!res.ok) throw new Error("HTTP "+res.status);
-    const data = await res.json();
-    const items = (data.items||[]).filter(it=> it.snippet && it.snippet.resourceId && it.snippet.resourceId.videoId);
-    shortsCache = items.map(it=>({
-      id: it.snippet.resourceId.videoId,
-      title: it.snippet.title || ""
-    }));
-    feedEl.innerHTML = renderShortsFeed(shortsCache);
-  }catch(e){
-    feedEl.innerHTML = isAdmin()
-      ? `<div class="notice">영상을 불러오지 못했어요. 재생목록 ID·API 키를 확인하시거나 잠시 후 다시 시도해 주세요.</div>`
-      : `<div class="empty">영상을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</div>`;
-  }
+  return BibleStoryVideos.renderFeed();
 }
-function renderShortsFeed(list){
-  if(!list.length) return `<div class="empty">아직 등록된 숏폼이 없어요.</div>`;
-  return `<div class="shorts-grid">
-    ${list.map(v=>`
-      <div class="shorts-card">
-        <div class="shorts-embed">
-          <iframe src="https://www.youtube-nocookie.com/embed/${v.id}" title="${escapeAttr(v.title)}" loading="lazy"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-        </div>
-        <div class="shorts-title">${escapeHtml(v.title)}</div>
-      </div>`).join("")}
-  </div>`;
+function playBibleStory(id){
+  if(typeof BibleStoryVideos==="undefined" || !BibleStoryVideos.isValidId(id)) return;
+  const video = BibleStoryVideos.findVideo(id);
+  if(!video) return;
+  const embed = document.querySelector('[data-shorts-embed="'+id+'"]');
+  if(!embed || embed.querySelector("iframe")) return;
+  embed.innerHTML = BibleStoryVideos.playerHtml(video);
 }
 
 /* =========================================================
