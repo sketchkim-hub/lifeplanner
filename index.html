@@ -592,12 +592,12 @@ input,textarea,select{font-family:inherit;}
 .booklet-row{margin-bottom:20px;}
 .booklet-flow{background:var(--card);}
 .booklet-flow-page{background:var(--card);}
-.booklet-flow .flow-entry + .flow-entry{border-top:1px dashed var(--line);margin-top:20px;padding-top:22px;}
-.booklet-flow .booklet-entry-date{font-size:17px;border-bottom-width:1.5px;padding-bottom:8px;margin-bottom:14px;}
-.booklet-flow .booklet-row{margin-bottom:12px;}
+.booklet-flow .flow-entry + .flow-entry{border-top:1px dashed var(--line);margin-top:14px;padding-top:14px;}
+.booklet-flow .booklet-entry-date{font-size:17px;border-bottom-width:1.5px;padding-bottom:6px;margin-bottom:8px;}
+.booklet-flow .booklet-row{margin-bottom:8px;}
 .booklet-flow .booklet-row:last-child{margin-bottom:0;}
-.booklet-flow .booklet-row .br-label{font-size:11px;margin-bottom:3px;}
-.booklet-flow .booklet-row .br-val{font-size:14.5px;line-height:1.8;}
+.booklet-flow .booklet-row .br-label{font-size:11px;margin-bottom:2px;}
+.booklet-flow .booklet-row .br-val{font-size:14.5px;line-height:1.55;}
 .booklet-row .br-label{font-size:12px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;}
 .booklet-row .br-val{font-size:15.5px;line-height:1.95;white-space:pre-wrap;color:var(--ink);}
 .ebook-checks{display:flex;gap:16px;font-size:13px;color:var(--ink);flex-wrap:wrap;}
@@ -758,6 +758,8 @@ input,textarea,select{font-family:inherit;}
   border-radius:9px;min-height:44px;font-weight:700;font-size:13px;cursor:pointer;
 }
 .ch-cell.read{background:rgba(91,107,79,0.16);border-color:var(--sage-soft);color:var(--sage);}
+.ch-cell.last-read{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-soft);}
+.bible-continue{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;}
 .ch-read-mark{
   position:absolute;left:0;right:0;bottom:2px;font-size:9px;line-height:1;font-weight:800;
   color:var(--sage);pointer-events:none;
@@ -1293,6 +1295,8 @@ body.pv-open{overflow:hidden;}
 <script src="bible-copy.js"></script>
 <script src="bible-meditation.js"></script>
 <script src="bible-nav.js"></script>
+<script src="bible-last-read.js"></script>
+<script src="booklet-note.js"></script>
 <script src="calendar-holidays-data.js"></script>
 <script src="calendar-holidays.js"></script>
 <script src="calendar-memo.js"></script>
@@ -1479,7 +1483,8 @@ function defaultState(){
   dayMemos: {},
   dayMemosSavedAt: 0,
   yearlyGoals: {},
-  yearlyGoalsSavedAt: 0
+  yearlyGoalsSavedAt: 0,
+  bibleLastRead: null
   };
 }
 let state = defaultState();
@@ -1494,7 +1499,7 @@ function defaultUi(){
     sixty:{mode:"all", groups:[], from:1, to:60},
     oneEighty:{mode:"all", groups:[], from:1, to:180}
   },
-  listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", bibleBook:"디모데전서", editingCardId:null, testBulkMode:false, quoteTheme:"all",
+  listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", bibleBook:"디모데전서", bibleLastChapter:0, editingCardId:null, testBulkMode:false, quoteTheme:"all",
   openGroups:{}, openEntries:{}
   };
 }
@@ -1507,6 +1512,7 @@ let dataLoaded = false;
 let pendingMarkSync = { highlights:false, reading:false };
 let pendingMemoSync = false;
 let pendingYearlyGoalsSync = false;
+let pendingLastReadSync = false;
 
 async function loadAllFromFirestore(){
   if(!currentUser) return false;
@@ -1523,6 +1529,7 @@ async function loadAllFromFirestore(){
       const marks = adoptMarks(d);
       const memos = adoptMemos(d);
       const goals = adoptYearlyGoals(d);
+      const lastRead = adoptLastRead(d);
       state = {
         readingProgress: marks.reading,
         readingProgressSavedAt: marks.readingSavedAt,
@@ -1541,16 +1548,19 @@ async function loadAllFromFirestore(){
         dayMemos: memos.memos,
         dayMemosSavedAt: memos.savedAt,
         yearlyGoals: goals.goals,
-        yearlyGoalsSavedAt: goals.savedAt
+        yearlyGoalsSavedAt: goals.savedAt,
+        bibleLastRead: lastRead.pack
       };
       pendingMarkSync = { highlights: marks.uploadHighlights, reading: marks.uploadReading };
       pendingMemoSync = memos.upload;
       pendingYearlyGoalsSync = goals.upload;
+      pendingLastReadSync = lastRead.upload;
     } else {
       // 최초 로그인: 이 기기에만 있던 형광펜·읽음·날짜 메모가 있으면 함께 올리고, 나머지 필드는 비워 둡니다.
       const marks = adoptMarks({});
       const memos = adoptMemos({});
       const goals = adoptYearlyGoals({});
+      const lastRead = adoptLastRead({});
       state = defaultState();
       state.readingProgress = marks.reading;
       state.readingProgressSavedAt = marks.readingSavedAt;
@@ -1560,24 +1570,29 @@ async function loadAllFromFirestore(){
       state.dayMemosSavedAt = memos.savedAt;
       state.yearlyGoals = goals.goals;
       state.yearlyGoalsSavedAt = goals.savedAt;
+      state.bibleLastRead = lastRead.pack;
       await db.collection("users").doc(uid).set({
         email: currentUser.email, createdAt: firebase.firestore.FieldValue.serverTimestamp(), ...state
       });
       pendingMarkSync = { highlights:false, reading:false };
       pendingMemoSync = false;
       pendingYearlyGoalsSync = false;
+      pendingLastReadSync = false;
       if(!currentUser || currentUser.uid !== uid) return false;
     }
     dataLoaded = true;
     cacheMarksLocal();
     cacheMemosLocal();
     cacheYearlyGoalsLocal();
+    cacheLastReadLocal();
     cacheJournalLocal();
+    applyBibleLastRead();
     return true;
   }catch(e){
     state = defaultState();
     pendingMemoSync = false;
     pendingYearlyGoalsSync = false;
+    pendingLastReadSync = false;
     return false;
   }
 }
@@ -1666,6 +1681,57 @@ function adoptMemos(remote){
   const picked = CalendarMemo.pick(doc.dayMemos, doc.dayMemosSavedAt, local.dayMemos, local.dayMemosSavedAt);
   return { memos: picked.map, savedAt: picked.savedAt, upload: picked.upload };
 }
+function bibleCatalog(){
+  return [...BOOKS, ...NT_BOOKS];
+}
+function lastReadOwnerId(){
+  return currentUser && currentUser.uid ? currentUser.uid : (typeof BibleLastRead!=="undefined" ? BibleLastRead.GUEST_ID : "guest");
+}
+function cacheLastReadLocal(){
+  if(typeof BibleLastRead==="undefined") return;
+  try{
+    BibleLastRead.writeLocal(localStorage, lastReadOwnerId(), { bibleLastRead: state.bibleLastRead }, bibleCatalog());
+  }catch(e){}
+}
+function applyBibleLastRead(){
+  const catalog = bibleCatalog();
+  let pack = null;
+  if(typeof BibleLastRead!=="undefined"){
+    pack = BibleLastRead.normalize(state.bibleLastRead, catalog);
+    if(!pack){
+      try{ pack = BibleLastRead.readLocal(localStorage, lastReadOwnerId(), catalog).bibleLastRead; }catch(e){}
+    }
+  }
+  const resolved = (typeof BibleLastRead!=="undefined") ? BibleLastRead.resolve(pack, catalog) : { book:"디모데전서", chapter:0 };
+  ui.bibleBook = resolved.book;
+  ui.bibleLastChapter = resolved.chapter || 0;
+  if(pack) state.bibleLastRead = pack;
+}
+function adoptLastRead(remote){
+  const doc = remote && typeof remote==="object" ? remote : {};
+  const catalog = bibleCatalog();
+  if(typeof BibleLastRead==="undefined"){
+    return { pack: null, upload: false };
+  }
+  let local = BibleLastRead.emptyPack();
+  try{ local = BibleLastRead.readLocal(localStorage, lastReadOwnerId(), catalog); }catch(e){}
+  const picked = BibleLastRead.pick(doc.bibleLastRead, local.bibleLastRead, catalog);
+  return { pack: picked.pack, upload: picked.upload };
+}
+function rememberBibleLastRead(bookName, chapterNum){
+  if(typeof BibleLastRead==="undefined") return;
+  const pack = BibleLastRead.normalize({ book: bookName, chapter: chapterNum, savedAt: Date.now() }, bibleCatalog());
+  if(!pack) return;
+  state.bibleLastRead = pack;
+  ui.bibleBook = pack.book;
+  ui.bibleLastChapter = pack.chapter;
+  persist("bibleLastRead");
+}
+function flushLastReadSync(){
+  if(!currentUser || !dataLoaded || !pendingLastReadSync) return;
+  pendingLastReadSync = false;
+  persist("bibleLastRead");
+}
 function adoptMarks(remote){
   const doc = remote && typeof remote==="object" ? remote : {};
   if(typeof BibleMarks==="undefined" || !currentUser){
@@ -1708,13 +1774,15 @@ function hydrateJournalLocal(){
 }
 async function persist(prop){
   if(prop==="journal") cacheJournalLocal();
-  if(prop==="dayMemos" || prop==="yearlyGoals"){
+  if(prop==="dayMemos" || prop==="yearlyGoals" || prop==="bibleLastRead"){
     if(prop==="dayMemos"){
       state.dayMemosSavedAt = Date.now();
       cacheMemosLocal();
-    } else {
+    } else if(prop==="yearlyGoals") {
       state.yearlyGoalsSavedAt = Date.now();
       cacheYearlyGoalsLocal();
+    } else {
+      cacheLastReadLocal();
     }
     // 로그인 전이거나 클라우드를 아직 못 불러왔어도 이 기기 기록은 남긴다.
     if(!currentUser || !dataLoaded) return;
@@ -1731,6 +1799,7 @@ async function persist(prop){
     let patch;
     if(prop==="dayMemos" && typeof CalendarMemo!=="undefined") patch = CalendarMemo.userPatch(prop, state);
     else if(prop==="yearlyGoals" && typeof YearlyGoals!=="undefined") patch = YearlyGoals.userPatch(prop, state);
+    else if(prop==="bibleLastRead" && typeof BibleLastRead!=="undefined") patch = BibleLastRead.userPatch(prop, state);
     else if(typeof BibleMarks!=="undefined") patch = BibleMarks.userPatch(prop, state);
     else patch = {[prop]: state[prop]};
     await db.collection("users").doc(currentUser.uid).update(patch);
@@ -1740,6 +1809,8 @@ async function persist(prop){
       ? "메모는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
       : prop==="yearlyGoals"
       ? "1년 목표는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
+      : prop==="bibleLastRead"
+      ? "최근 읽은 장은 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
       : "저장에 실패했어요. 잠시 후 다시 시도해 주세요.");
   }
 }
@@ -1779,12 +1850,15 @@ async function importDataFromFile(file){
       dayMemos: (typeof CalendarMemo!=="undefined") ? CalendarMemo.normalize(d.dayMemos) : (d.dayMemos || {}),
       dayMemosSavedAt: now,
       yearlyGoals: (typeof YearlyGoals!=="undefined") ? YearlyGoals.normalize(d.yearlyGoals) : (d.yearlyGoals || {}),
-      yearlyGoalsSavedAt: now
+      yearlyGoalsSavedAt: now,
+      bibleLastRead: (typeof BibleLastRead!=="undefined") ? BibleLastRead.normalize(d.bibleLastRead, bibleCatalog()) : (d.bibleLastRead || null)
     };
     await db.collection("users").doc(currentUser.uid).update(state);
     cacheMarksLocal();
     cacheMemosLocal();
     cacheYearlyGoalsLocal();
+    cacheLastReadLocal();
+    applyBibleLastRead();
     migrateReadingProgressIfNeeded();
     migrateJournalIfNeeded();
     if(typeof PepnoteSync!=="undefined") PepnoteSync.onSaved();
@@ -1806,6 +1880,8 @@ async function resetAllData(){
     cacheMarksLocal();
     cacheMemosLocal();
     cacheYearlyGoalsLocal();
+    cacheLastReadLocal();
+    applyBibleLastRead();
     if(typeof PepnoteSync!=="undefined") PepnoteSync.onSaved();
     try{ await deleteAllPassages(); showToast("모든 데이터를 초기화했어요."); }
     catch(e){ showToast("데이터는 초기화했지만 본문 사진 일부를 지우지 못했어요. 다시 초기화해 주세요."); }
@@ -1859,6 +1935,7 @@ async function deleteAccountAndData(){
     try{ if(typeof BibleMarks!=="undefined") BibleMarks.clearLocal(localStorage, user.uid); }catch(e){}
     try{ if(typeof CalendarMemo!=="undefined") CalendarMemo.clearLocal(localStorage, user.uid); }catch(e){}
     try{ if(typeof YearlyGoals!=="undefined") YearlyGoals.clearLocal(localStorage, user.uid); }catch(e){}
+    try{ if(typeof BibleLastRead!=="undefined") BibleLastRead.clearLocal(localStorage, user.uid); }catch(e){}
   }catch(e){
     errEl.textContent = "기록을 삭제하지 못했어요. 계정과 기록은 그대로예요. 잠시 후 다시 시도해 주세요.";
     btn.disabled = false;
@@ -2446,6 +2523,7 @@ function renderBible(){
       </select>
     </div>
     <div id="bibleBookProgress" class="progress-label" style="margin-bottom:10px;"></div>
+    <div id="bibleContinue" class="bible-continue" hidden></div>
     <div id="chapterGrid" class="chapter-grid"></div>
     <div class="bible-search">
       <div class="field">
@@ -2506,13 +2584,29 @@ function renderBibleChapters(){
   wrap.innerHTML = Array.from({length:chCount},(_,i)=>i+1).map(c=>{
     const isRead = !!state.readingProgress[chapterKey(bookName,c)];
     const noted = !!userBibleNote(bookName,c).trim();
-    return `<button type="button" class="ch-cell${isRead?" read":""}${noted?" noted":""}" data-opench="${c}" aria-label="${escapeAttr(bookName)} ${c}장${isRead?" 읽음":""}">${c}${isRead?'<span class="ch-read-mark" aria-hidden="true">✓</span>':""}</button>`;
+    const lastRead = ui.bibleLastChapter===c && ui.bibleBook===bookName && state.bibleLastRead && state.bibleLastRead.book===bookName && state.bibleLastRead.chapter===c;
+    return `<button type="button" class="ch-cell${isRead?" read":""}${noted?" noted":""}${lastRead?" last-read":""}" data-opench="${c}" aria-label="${escapeAttr(bookName)} ${c}장${isRead?" 읽음":""}${lastRead?" 최근 읽음":""}"${lastRead?' aria-current="true"':""}>${c}${isRead?'<span class="ch-read-mark" aria-hidden="true">✓</span>':""}</button>`;
   }).join("");
   const prog = document.getElementById("bibleBookProgress");
   if(prog) prog.textContent = bibleProgressLabel(bookName);
+  paintBibleContinue();
   wrap.querySelectorAll("[data-opench]").forEach(el=>el.addEventListener("click",()=>{
     openChapterViewModal(bookName, Number(el.dataset.opench));
   }));
+}
+function paintBibleContinue(){
+  const box = document.getElementById("bibleContinue");
+  if(!box) return;
+  const last = (typeof BibleLastRead!=="undefined") ? BibleLastRead.normalize(state.bibleLastRead, bibleCatalog()) : null;
+  if(!last){
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = `<button type="button" class="btn outline small" id="bibleContinueBtn">이어 읽기 · ${escapeHtml(last.book)} ${last.chapter}장</button>`;
+  const btn = document.getElementById("bibleContinueBtn");
+  if(btn) btn.addEventListener("click",()=> openChapterViewModal(last.book, last.chapter));
 }
 /* ---------- 본문 음성으로 읽어주기 (TTS) ---------- */
 let cachedVoices = [];
@@ -3321,6 +3415,12 @@ async function openChapterViewModal(bookName, chapterNum, focusVerse){
   if(seq!==chapterViewSeq) return false;
   if(!document.getElementById("modalBackdrop").classList.contains("open")) return false;
   paintChapter(bookName, chapterNum, focusVerse);
+  rememberBibleLastRead(bookName, chapterNum);
+  if(document.getElementById("bibleBookSelect")){
+    const sel = document.getElementById("bibleBookSelect");
+    if(sel) sel.value = ui.bibleBook;
+    renderBibleChapters();
+  }
   return true;
 }
 const BIBLE_SEARCH_PAGE = (typeof BibleSearch !== "undefined" && BibleSearch.PAGE_SIZE) || 100;
@@ -3517,6 +3617,7 @@ async function runBibleSearch(){
   paintBibleSearch();
 }
 function bindBible(){
+  if(!ui.bibleBook) applyBibleLastRead();
   const sel = document.getElementById("bibleBookSelect");
   if(sel){
     sel.value = ui.bibleBook;
@@ -6598,18 +6699,29 @@ function inRangeDate(dateKey, opts){
   }
   return true; // all
 }
+function bookletText(value){
+  return (typeof BookletNote!=="undefined") ? BookletNote.normalizeText(value) : String(value||"").trim();
+}
+function bookletHasText(value){
+  return !!bookletText(value);
+}
+function bookletRow(label, value){
+  if(typeof BookletNote!=="undefined") return BookletNote.rowHtml(label, value);
+  const text = bookletText(value);
+  return text ? `<div class="booklet-row"><div class="br-label">${escapeHtml(label)}</div><div class="br-val">${escapeHtml(text)}</div></div>` : "";
+}
 function getBookletEntries(opts){
   const journal = state.journal
-    .filter(e=> (e.grace||e.application||e.qt||e.verse||e.prayer) && e.date && inRangeDate(e.date,opts))
+    .filter(e=> ((typeof BookletNote!=="undefined") ? BookletNote.journalHasContent(e) : (e.grace||e.application||e.qt||e.verse||e.prayer)) && e.date && inRangeDate(e.date,opts))
     .sort((a,b)=> (a.date||"").localeCompare(b.date||""));
   const fellowship = state.fellowship
-    .filter(f=> f.lessons && f.lessons.trim() && f.date && inRangeDate(f.date,opts))
+    .filter(f=> bookletHasText(f.lessons) && f.date && inRangeDate(f.date,opts))
     .sort((a,b)=> (a.date||"").localeCompare(b.date||""));
   const prayers = state.prayers
-    .filter(p=> p.title && p.date && inRangeDate(p.date,opts))
+    .filter(p=> bookletHasText(p.title) && p.date && inRangeDate(p.date,opts))
     .sort((a,b)=> (a.date||"").localeCompare(b.date||""));
   const gratitudes = state.gratitudes
-    .filter(g=> g.content && g.content.trim() && g.date && inRangeDate(g.date,opts))
+    .filter(g=> bookletHasText(g.content) && g.date && inRangeDate(g.date,opts))
     .sort((a,b)=> (a.date||"").localeCompare(b.date||""));
   return { journal, fellowship, prayers, gratitudes };
 }
@@ -6723,37 +6835,22 @@ function bindEbookSection(){
 }
 
 function gratitudeEntryHTML(g){
-  return `
-    <div class="booklet-entry-date">${fmtDateKor(g.date)}</div>
-    <div class="booklet-row"><div class="br-label">감사한 일</div><div class="br-val">${escapeHtml(g.content||"")}</div></div>
-  `;
+  return `<div class="booklet-entry-date">${fmtDateKor(g.date)}</div>${bookletRow("감사한 일", g.content)}`;
 }
 function journalEntryHTML(e){
-  return `
-    <div class="booklet-entry-date">${fmtDateKor(e.date)}</div>
-    ${(e.qt||e.verse)?`<div class="booklet-row"><div class="br-label">QT · 암송</div><div class="br-val">${escapeHtml([e.qt,e.verse].filter(Boolean).join(" · "))}</div></div>`:""}
-    ${e.grace?`<div class="booklet-row"><div class="br-label">받은 은혜 (이해, 발견)</div><div class="br-val">${escapeHtml(e.grace)}</div></div>`:""}
-    ${e.application?`<div class="booklet-row"><div class="br-label">삶의 적용</div><div class="br-val">${escapeHtml(e.application)}</div></div>`:""}
-    ${e.prayer?`<div class="booklet-row"><div class="br-label">기도제목</div><div class="br-val">${escapeHtml(e.prayer)}</div></div>`:""}
-  `;
+  const qtVerse = (typeof BookletNote!=="undefined")
+    ? BookletNote.joinParts([e.qt, e.verse], " · ")
+    : [e.qt, e.verse].filter(Boolean).join(" · ");
+  return `<div class="booklet-entry-date">${fmtDateKor(e.date)}</div>${bookletRow("QT · 암송", qtVerse)}${bookletRow("받은 은혜 (이해, 발견)", e.grace)}${bookletRow("삶의 적용", e.application)}${bookletRow("기도제목", e.prayer)}`;
 }
 function fellowshipEntryHTML(f){
-  return `
-    <div class="booklet-entry-date">${f.date?fmtDateKor(f.date):"날짜 미정"}</div>
-    <div class="booklet-row"><div class="br-label">만난 사람 · 장소</div><div class="br-val">${escapeHtml(f.person||"")}${f.place?" · "+escapeHtml(f.place):""}</div></div>
-    ${f.content?`<div class="booklet-row"><div class="br-label">나눈 내용</div><div class="br-val">${escapeHtml(f.content)}</div></div>`:""}
-    <div class="booklet-row"><div class="br-label">배운 것</div><div class="br-val">${escapeHtml(f.lessons)}</div></div>
-  `;
+  const who = [bookletText(f.person), bookletText(f.place)].filter(Boolean).join(" · ");
+  return `<div class="booklet-entry-date">${f.date?fmtDateKor(f.date):"날짜 미정"}</div>${bookletRow("만난 사람 · 장소", who)}${bookletRow("나눈 내용", f.content)}${bookletRow("배운 것", f.lessons)}`;
 }
 function prayerEntryHTML(p){
-  return `
-    <div class="booklet-entry-date">${p.date?fmtDateKor(p.date):"날짜 미정"} ${p.status==="answered"?'<span style="font-size:11px;color:var(--sage);font-weight:700;">· 응답됨</span>':""}</div>
-    <div class="booklet-row"><div class="br-label">기도제목</div><div class="br-val">${escapeHtml(p.title||"")}</div></div>
-    ${p.request?`<div class="booklet-row"><div class="br-label">기도 내용</div><div class="br-val">${escapeHtml(p.request)}</div></div>`:""}
-    ${p.prayerText?`<div class="booklet-row"><div class="br-label">기도문</div><div class="br-val">${escapeHtml(p.prayerText)}</div></div>`:""}
-    ${p.status==="answered" && p.answer?`<div class="booklet-row"><div class="br-label">기도 응답${p.answeredDate?` (${fmtDateKor(p.answeredDate)})`:""}</div><div class="br-val">${escapeHtml(p.answer)}</div></div>`:""}
-    ${p.thanks?`<div class="booklet-row"><div class="br-label">감사 제목</div><div class="br-val">${escapeHtml(p.thanks)}</div></div>`:""}
-  `;
+  const answered = p.status==="answered" ? ' <span style="font-size:11px;color:var(--sage);font-weight:700;">· 응답됨</span>' : "";
+  const answerLabel = "기도 응답" + (p.answeredDate ? ` (${fmtDateKor(p.answeredDate)})` : "");
+  return `<div class="booklet-entry-date">${p.date?fmtDateKor(p.date):"날짜 미정"}${answered}</div>${bookletRow("기도제목", p.title)}${bookletRow("기도 내용", p.request)}${bookletRow("기도문", p.prayerText)}${p.status==="answered"?bookletRow(answerLabel, p.answer):""}${bookletRow("감사 제목", p.thanks)}`;
 }
 function makeBookletNode(className, innerHtml){
   const div = document.createElement("div");
@@ -6806,7 +6903,7 @@ function makeFlowNode(htmlList){
   div.className = "booklet-page booklet-flow";
   div.style.position = "fixed"; div.style.left = "-9999px"; div.style.top = "0";
   div.style.width = BK_CONTENT_W+"px";
-  div.innerHTML = htmlList.map(h=>`<div class="flow-entry">${h}</div>`).join("");
+  div.innerHTML = htmlList.map(h=>`<div class="flow-entry">${String(h||"").trim()}</div>`).join("");
   return div;
 }
 function lineTops(el, base){
@@ -7697,6 +7794,7 @@ function resetSession(){
   pendingMarkSync = { highlights:false, reading:false };
   pendingMemoSync = false;
   pendingYearlyGoalsSync = false;
+  pendingLastReadSync = false;
   state = defaultState();
   if(typeof isolateVerseVoice==="function") isolateVerseVoice();
   else if(recognition){ try{ recognition.onend=null; recognition.abort(); }catch(e){} recognition = null; }
@@ -7735,6 +7833,8 @@ async function startSession(){
   flushMarkSync();
   flushMemoSync();
   flushYearlyGoalsSync();
+  flushLastReadSync();
+  applyBibleLastRead();
   loadAdminQuotes().then(()=>{ if(dataLoaded && (ui.tab==="home"||ui.tab==="quotes")) renderAll(); });
   if(typeof PepnoteSync!=="undefined"){
     PepnoteSync.baseline();
@@ -7776,6 +7876,7 @@ auth.onAuthStateChanged(async (user)=>{
     await startSession();
   } else {
     currentUser = null;
+    applyBibleLastRead();
     if(typeof PepnoteSync!=="undefined") PepnoteSync.onLifeSignedOut();
     try{ localStorage.removeItem("lp_theme"); }catch(e){}
     showDataStatus("hide");
@@ -7791,6 +7892,7 @@ if(typeof ReciteTest==="undefined"){
   console.error("recite-test.js 를 불러오지 못했습니다.");
 }
 
+applyBibleLastRead();
 loadNavVerses().then(()=>{
   if(dataLoaded && (ui.tab==="home" || ui.tab==="memory" || ui.tab==="badges")) renderAll();
 }).catch(()=>{ navVerseError = true; });
