@@ -139,6 +139,13 @@ input,textarea,select{font-family:inherit;}
 .pep-dolist-hint{margin:4px 0 6px;font-size:12px;color:var(--ink-soft);line-height:1.45;}
 .pep-todo-dot{cursor:default;pointer-events:none;}
 .pep-todo-dot:active{transform:none;}
+.pep-dolist.is-pro .pep-todo-dot{cursor:pointer;pointer-events:auto;}
+.pep-dolist.is-pro .pep-todo-dot:active{transform:scale(0.88);}
+.pep-dolist-add{margin-top:8px;}
+.pep-edit-input{
+  flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;
+  padding:6px 8px;font-size:13px;background:var(--input);color:var(--ink);
+}
 .pepnote-card{max-width:100%;min-width:0;overflow:hidden;}
 .pepnote-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;}
 .pepnote-head .section-desc{margin-bottom:0;}
@@ -4863,9 +4870,18 @@ function pepDolistFor(dateKey){
 function pepHasTodo(dateKey){
   return pepDolistFor(dateKey).length > 0;
 }
+function pepCanEditDolist(){
+  return typeof PepnoteSync!=="undefined" && typeof PepnoteSync.pepCanEdit==="function" && PepnoteSync.pepCanEdit();
+}
+function pepShowDolistGroup(dateKey){
+  return pepHasTodo(dateKey) || pepCanEditDolist();
+}
 function renderPepDolistGroup(dateKey){
   if(typeof PepnoteSync==="undefined" || typeof PepnoteSync.pepDolistGroupHtml!=="function") return "";
   return PepnoteSync.pepDolistGroupHtml(dateKey, pepDolistFor(dateKey));
+}
+function bindPepDolistUi(){
+  if(typeof PepnoteSync!=="undefined" && typeof PepnoteSync.bindPepDolistUi==="function") PepnoteSync.bindPepDolistUi(document);
 }
 function renderDayTodoBlock(dateKey){
   const e = state.dailyEntries[dateKey];
@@ -4887,7 +4903,7 @@ function renderDayTodoBlock(dateKey){
         <span class="todo-title2 ${t.status==="done"?"done-text2":""}">${escapeHtml(t.title)}</span>
         ${t.status==="doing"?'<span class="doing-tag">진행 중</span>':""}
       </div>`;
-    }).join("") : (pep.length ? "" : `<div class="empty" style="padding:8px;font-size:12px;">할 일 없음</div>`)}
+    }).join("") : (pepShowDolistGroup(dateKey) ? "" : `<div class="empty" style="padding:8px;font-size:12px;">할 일 없음</div>`)}
     ${renderPepDolistGroup(dateKey)}
   </div>`;
 }
@@ -5086,6 +5102,7 @@ function bindCalendar(){
   if(ln) ln.addEventListener("click",()=>{ if(ui.listMode==="month") return; shiftListRef(1); renderAll(); });
   if(typeof PepnoteSync!=="undefined") PepnoteSync.bindHost(document.getElementById("panels"));
   bindTodoListClicks();
+  bindPepDolistUi();
   syncPepDolistWatch();
 }
 function bindTodoListClicks(){
@@ -5149,11 +5166,13 @@ function refreshPepCalendarUi(){
   if(list){
     list.innerHTML = renderTodoListView();
     bindTodoListClicks();
+    bindPepDolistUi();
   }
   const modal = document.getElementById("pepDolistModal");
   if(modal && openDayModalDate){
     modal.innerHTML = renderPepDolistGroup(openDayModalDate);
-    modal.hidden = !pepHasTodo(openDayModalDate);
+    modal.hidden = !pepShowDolistGroup(openDayModalDate);
+    bindPepDolistUi();
   }
 }
 function renderEventItems(dateKey){
@@ -5251,7 +5270,7 @@ function openDayModal(dateKey){
         <button class="btn gold small" id="openAddTodo">+ 할 일 추가</button>
       </div>
       <div id="todoList">${renderTodoItems(dateKey)}</div>
-      <div id="pepDolistModal" data-pep-modal-date="${escapeAttr(dateKey)}" ${pepHasTodo(dateKey)?"":"hidden"}>${renderPepDolistGroup(dateKey)}</div>
+      <div id="pepDolistModal" data-pep-modal-date="${escapeAttr(dateKey)}" ${pepShowDolistGroup(dateKey)?"":"hidden"}>${renderPepDolistGroup(dateKey)}</div>
     </div>
 
     <div class="day-section">
@@ -5273,6 +5292,7 @@ function openDayModal(dateKey){
   document.getElementById("modalClose").addEventListener("click", requestCloseModal);
   bindDayMemo(document.getElementById("modalBody"));
   bindEventTodoLists(dateKey);
+  bindPepDolistUi();
   document.getElementById("openAddEvent").addEventListener("click", ()=> openEventModal(dateKey));
   document.getElementById("openAddTodo").addEventListener("click", ()=> openTodoModal(dateKey));
   document.getElementById("openAddQt").addEventListener("click", ()=> openQtModal(null, dateKey));
@@ -7950,6 +7970,7 @@ if(typeof PepnoteSync!=="undefined"){
     if(ui.tab==="calendar") syncPepDolistWatch();
   });
   PepnoteSync.onPepDolist(function(){ refreshPepCalendarUi(); });
+  if(typeof PepnoteSync.onPepPro==="function") PepnoteSync.onPepPro(function(){ refreshPepCalendarUi(); });
 }
 installVerseLongPress();
 if(typeof BibleMeditation!=="undefined"){
