@@ -7,6 +7,8 @@ const APP_SHELL = [
   "./bible-copy.js",
   "./bible-meditation.js",
   "./bible-nav.js",
+  "./bible-last-read.js",
+  "./booklet-note.js",
   "./calendar-holidays-data.js",
   "./calendar-holidays.js",
   "./calendar-memo.js",
