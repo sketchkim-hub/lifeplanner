@@ -218,8 +218,8 @@ assert.match(html, /펩노트/);
 assert.match(html, /id="googleSignIn"/);
 assert.match(html, /Google로 로그인/);
 assert.match(html, /GoogleAuthProvider|PepnoteSync\.install/);
-assert.match(sw, /deungbul-cache-v32/);
-assert.doesNotMatch(sw, /deungbul-cache-v31/);
+assert.match(sw, /deungbul-cache-v33/);
+assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);
 assert.doesNotMatch(sw, /deungbul-cache-v29/);
@@ -265,8 +265,12 @@ assert.deepEqual(Object.keys(extracted).sort(), ["2024-02-25", "2024-03-01"]);
 assert.equal(extracted["2024-02-25"].length, 2);
 assert.equal(extracted["2024-02-25"][0].title, "주일 준비");
 assert.equal(extracted["2024-02-25"][0].done, false);
+assert.equal(extracted["2024-02-25"][0].line, "주일 준비");
+assert.equal(extracted["2024-02-25"][0].occurrence, 0);
 assert.equal(extracted["2024-02-25"][1].title, "주일 마침");
 assert.equal(extracted["2024-02-25"][1].done, true);
+assert.equal(extracted["2024-02-25"][1].line, "✓ 주일 마침");
+assert.equal(extracted["2024-02-25"][1].occurrence, 0);
 assert.equal(extracted["2024-03-01"].length, 3);
 assert.equal(extracted["2024-03-01"][0].title, "[LP] ☑ 공백 있는 LP는 사용자 줄");
 assert.equal(extracted["2024-03-01"][1].title, "3월 심방");
@@ -325,7 +329,172 @@ assert.match(html, /refreshPepCalendarUi/);
 assert.match(html, /clearPepDolist/);
 assert.match(html, /stopPepWatch/);
 assert.match(html, /watchPepWeeks/);
+assert.match(html, /bindPepDolistUi/);
+assert.match(html, /pepCanEditDolist/);
+assert.match(html, /onPepPro/);
 assert.match(readFileSync(path.join(root, "pepnote-sync.js"), "utf8"), /onSnapshot/);
+assert.match(readFileSync(path.join(root, "pepnote-sync.js"), "utf8"), /profile/);
+assert.match(readFileSync(path.join(root, "pepnote-sync.js"), "utf8"), /runTransaction/);
 assert.match(Sync.statusHtml(), /캘린더에서 함께 볼 수 있어요/);
+
+assert.equal(Sync.toggleDolistLine("기도"), "✓ 기도");
+assert.equal(Sync.toggleDolistLine("✓ 기도"), "기도");
+assert.equal(Sync.toggleDolistLine("  ✔ 심방"), "심방");
+assert.equal(Sync.toggleDolistLine("☑ 완료"), "완료");
+assert.equal(Sync.toggleDolistLine("[x] 체크"), "체크");
+assert.equal(Sync.toggleDolistLine("[X] 대문자"), "대문자");
+assert.equal(Sync.toggleDolistLine("v 영어표시"), "영어표시");
+assert.equal(Sync.toggleDolistLine("[LP] ☐ 라이프"), "[LP] ☐ 라이프");
+assert.equal(Sync.rewriteDolistLine("기도", "저녁 기도"), "저녁 기도");
+assert.equal(Sync.rewriteDolistLine("✓ 기도", "저녁 기도"), "✓ 저녁 기도");
+assert.equal(Sync.rewriteDolistLine("기도", "   "), null);
+assert.equal(Sync.rewriteDolistLine("기도", "[LP] 가로채기"), null);
+assert.equal(Sync.normalizePepDolistTitle("[LP] 안 됨"), "");
+assert.equal(Sync.findDolistOccurrence("장보기\n기도\n장보기", "장보기", 0), 0);
+assert.equal(Sync.findDolistOccurrence("장보기\n기도\n장보기", "장보기", 1), 2);
+assert.equal(Sync.findDolistOccurrence("장보기\n기도\n장보기", "장보기", 2), -1);
+assert.equal(Sync.findDolistOccurrence("장보기", "없는 줄", 0), -1);
+
+const weekBase = {
+  schedule: { sun: { "09": "keep me" } },
+  check: { "GET UP": { sun: "✓" } },
+  highlight: "그대로",
+  events: [{ id: "e_user", day: "mon", start: "08:00", end: "09:00", text: "내 일정", color: "" }],
+  dolist: {
+    sun: "주일 준비\n[LP] ☐ 라이프 할일\n주일 준비\n✓ 주일 마침",
+    fri: "3월 심방"
+  }
+};
+const weekBefore = JSON.stringify(weekBase);
+
+const toggled = Sync.applyPepDolistOp(weekBase, "2024-02-25", {
+  type: "toggle",
+  line: "주일 준비",
+  occurrence: 1
+});
+assert.equal(toggled.ok, true);
+assert.equal(JSON.stringify(weekBase), weekBefore);
+assert.equal(toggled.obj.dolist.sun, "주일 준비\n[LP] ☐ 라이프 할일\n✓ 주일 준비\n✓ 주일 마침");
+assert.equal(toggled.obj.dolist.fri, "3월 심방");
+assert.deepEqual(toggled.obj.schedule, weekBase.schedule);
+assert.deepEqual(toggled.obj.check, weekBase.check);
+assert.equal(toggled.obj.highlight, "그대로");
+assert.deepEqual(toggled.obj.events, weekBase.events);
+
+const unchecked = Sync.applyPepDolistOp(toggled.obj, "2024-02-25", {
+  type: "toggle",
+  line: "✓ 주일 마침",
+  occurrence: 0
+});
+assert.equal(unchecked.ok, true);
+assert.equal(unchecked.obj.dolist.sun, "주일 준비\n[LP] ☐ 라이프 할일\n✓ 주일 준비\n주일 마침");
+
+const editedLine = Sync.applyPepDolistOp(weekBase, "2024-02-25", {
+  type: "edit",
+  line: "주일 준비",
+  occurrence: 0,
+  title: "주일 준비 수정"
+});
+assert.equal(editedLine.ok, true);
+assert.equal(editedLine.obj.dolist.sun, "주일 준비 수정\n[LP] ☐ 라이프 할일\n주일 준비\n✓ 주일 마침");
+assert.equal(editedLine.obj.highlight, "그대로");
+
+const deleted = Sync.applyPepDolistOp(weekBase, "2024-02-25", {
+  type: "delete",
+  line: "주일 준비",
+  occurrence: 0
+});
+assert.equal(deleted.ok, true);
+assert.equal(deleted.obj.dolist.sun, "[LP] ☐ 라이프 할일\n주일 준비\n✓ 주일 마침");
+assert.equal(deleted.obj.dolist.sun.includes("[LP] ☐ 라이프 할일"), true);
+
+const addedLine = Sync.applyPepDolistOp(weekBase, "2024-03-01", {
+  type: "add",
+  title: "금요일 추가"
+});
+assert.equal(addedLine.ok, true);
+assert.equal(addedLine.obj.dolist.fri, "3월 심방\n금요일 추가");
+assert.equal(addedLine.obj.dolist.sun, weekBase.dolist.sun);
+assert.equal(addedLine.obj.highlight, "그대로");
+
+const missing = Sync.applyPepDolistOp(weekBase, "2024-02-25", {
+  type: "toggle",
+  line: "주일 준비",
+  occurrence: 5
+});
+assert.equal(missing.ok, false);
+assert.equal(missing.reason, "not-found");
+assert.equal(missing.obj, weekBase);
+
+const staleText = Sync.applyPepDolistOp({
+  dolist: { sun: "다른 내용" },
+  highlight: "그대로"
+}, "2024-02-25", {
+  type: "edit",
+  line: "주일 준비",
+  occurrence: 0,
+  title: "바꾸면 안 됨"
+});
+assert.equal(staleText.ok, false);
+assert.equal(staleText.reason, "not-found");
+
+const lpBlocked = Sync.applyPepDolistOp(weekBase, "2024-02-25", {
+  type: "delete",
+  line: "[LP] ☐ 라이프 할일",
+  occurrence: 0
+});
+assert.equal(lpBlocked.ok, false);
+assert.equal(lpBlocked.reason, "not-found");
+assert.equal(weekBase.dolist.sun.includes("[LP] ☐ 라이프 할일"), true);
+
+const created = Sync.applyPepDolistOp({}, "2024-03-02", { type: "add", title: "토요일 첫 줄" });
+assert.equal(created.ok, true);
+assert.deepEqual(Sync.newWeekDolistDoc("sat", created.line), { dolist: { sat: "토요일 첫 줄" } });
+assert.deepEqual(created.obj, { dolist: { sat: "토요일 첫 줄" } });
+
+const locked = Sync.applyPepDolistOp({ dolist: ["배열"] }, "2024-02-25", { type: "add", title: "안 됨" });
+assert.equal(locked.ok, false);
+assert.equal(locked.reason, "locked");
+
+assert.equal(Sync.isPepPro(null, null), false);
+assert.equal(Sync.isPepPro({}, null), false);
+assert.equal(Sync.isPepPro({ data: "", updatedAt: 1 }, null), false);
+assert.equal(Sync.isPepPro({ updatedAt: 1 }, null), false);
+assert.equal(Sync.isPepPro({ data: JSON.stringify({ name: "없음" }), updatedAt: 1 }, null), false);
+assert.equal(Sync.isPepPro({ data: JSON.stringify({ pro: { active: false, source: "play", updatedAt: 1 } }), updatedAt: 1 }, null), false);
+assert.equal(Sync.isPepPro({ data: JSON.stringify({ pro: { active: true, source: "play", updatedAt: 1 } }), updatedAt: 1 }, null), true);
+assert.equal(Sync.isPepPro({ data: JSON.stringify({ pro: { active: true, source: "webtest", updatedAt: 2 } }), updatedAt: 2 }, { email: "other@gmail.com", emailVerified: true }), true);
+assert.equal(Sync.pepMetaIsPro({ data: "{", updatedAt: 1 }), false);
+assert.equal(Sync.isPepPro(null, { email: "sketchkim@gmail.com", emailVerified: true }), true);
+assert.equal(Sync.isPepPro({ data: JSON.stringify({}), updatedAt: 1 }, { email: "SketchKim@gmail.com", emailVerified: true }), true);
+assert.equal(Sync.isPepPro(null, { email: "sketchkim@gmail.com", emailVerified: false }), false);
+assert.equal(Sync.isPepPro(null, { email: "other@gmail.com", emailVerified: true }), false);
+assert.equal(Sync.pepUserIsWebTestPro({ email: "sketchkim@gmail.com", emailVerified: true }), true);
+assert.equal(Sync.STALE_DOLIST_TOAST, "펩노트에서 바뀐 내용이 있어 다시 불러왔어요");
+assert.equal(Sync.isPepProNow(), false);
+assert.equal(Sync.pepCanEdit(), false);
+
+const dupWeek = {
+  data: JSON.stringify({ dolist: { sun: "같은 줄\n같은 줄" } }),
+  updatedAt: 1
+};
+const dups = Sync.extractPepDolist(dupWeek, "2024-02-25")["2024-02-25"];
+assert.equal(dups.length, 2);
+assert.equal(dups[0].occurrence, 0);
+assert.equal(dups[1].occurrence, 1);
+assert.equal(dups[0].line, "같은 줄");
+
+const proHtml = Sync.pepDolistGroupHtml("2024-03-01", [
+  { title: "심방", done: false, line: "심방", occurrence: 0 }
+], { pro: true });
+assert.match(proHtml, /data-pep-toggle/);
+assert.match(proHtml, /data-pep-edit/);
+assert.match(proHtml, /data-pep-del/);
+assert.match(proHtml, /data-pep-add/);
+assert.match(proHtml, /여기서 체크하고 고칠 수 있어요/);
+assert.equal(proHtml.includes("읽기만 할 수 있어요"), false);
+assert.match(hostile, /펩노트 Pro 기능이에요/);
+assert.equal(Sync.pepDolistGroupHtml("2024-03-01", [], { pro: true }).includes("data-pep-add"), true);
+assert.equal(Sync.pepDolistGroupHtml("2024-03-01", [], { pro: false }), "");
 
 console.log("verify-pepnote-sync: ok");

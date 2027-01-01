@@ -1,9 +1,10 @@
 /* 펩노트(pepnote-jsq)로 캘린더를 한 방향 전송하고,
    앱 안 펩노트 화면이 같은 월간·주간 문서에 칸을 저장할 수 있게 해요.
-   라이프플래너 -> 펩노트만 쓰고, 펩노트 파일은 바꾸지 않아요.
-   월간 days / 주간 events·dolist 안에서 [LP] 줄과 lp_ 일정만 갈아끼우고
-   사용자가 펩노트에 직접 적은 글은 그대로 둡니다.
-   캘린더는 펩노트 DO LIST를 읽기만 해서 보여 주고, 라이프플래너 기록에는 넣지 않아요.
+   라이프플래너 일정·할 일·메모는 펩노트로만 보내고,
+   월간 days / 주간 events·dolist 안에서 [LP] 줄과 lp_ 일정만 갈아끼웁니다.
+   캘린더는 펩노트 DO LIST를 보여 주고, 라이프플래너 기록에는 넣지 않아요.
+   펩노트 Pro만 캘린더에서 DO LIST를 체크·수정·추가·삭제할 수 있고,
+   무료 사용자는 읽기만 합니다. [LP] 줄은 이 기능으로 고치지 않아요.
    문서 모양은 { data: JSON 문자열, updatedAt: 밀리초 } 두 칸만 허용해요.
    브라우저 스크립트와 Node 테스트가 같은 함수를 씁니다.
 */
@@ -33,6 +34,11 @@
   const NATIVE_NOTE = "Google 연동은 지금 웹 버전에서만 지원해요. 브라우저에서 라이프플래너를 열어 주세요. 펩노트 메뉴는 앱에서도 열 수 있어요.";
   /* 펩노트 doneDolist와 같아요. 줄 앞 공백 뒤에 ✓ ✔ ☑ [x] 또는 v+공백이면 완료예요. */
   const DONE_DOLIST_RE = /^\s*(✓|✔|☑|\[x\]|v\s)/i;
+  const WEBTEST_PRO_EMAIL = "sketchkim@gmail.com";
+  const STALE_DOLIST_TOAST = "펩노트에서 바뀐 내용이 있어 다시 불러왔어요";
+  const FREE_DOLIST_HINT = "읽기만 할 수 있어요. 고치거나 체크하려면 펩노트에서 해 주세요.";
+  const FREE_PRO_HINT = "여기서 체크하거나 고치는 것은 펩노트 Pro 기능이에요.";
+  const PRO_DOLIST_HINT = "펩노트 Pro라서 여기서 체크하고 고칠 수 있어요.";
 
   function pad2(n) {
     return n < 10 ? "0" + n : String(n);
@@ -416,14 +422,19 @@
       const raw = typeof dolist[key] === "string" ? dolist[key].replace(/\r\n/g, "\n") : "";
       if (!raw) return;
       const items = [];
+      const seen = {};
       raw.split("\n").forEach(function (line, idx) {
         if (typeof line !== "string") return;
         if (line.indexOf(LP_PREFIX) === 0) return;
         if (line.trim() === "") return;
+        const occurrence = seen[line] || 0;
+        seen[line] = occurrence + 1;
         items.push({
           id: "pep_" + dateStr + "_" + idx,
           title: dolistTitle(line),
-          done: isDoneDolistLine(line)
+          done: isDoneDolistLine(line),
+          line: line,
+          occurrence: occurrence
         });
       });
       if (items.length) out[dateStr] = items;
@@ -443,21 +454,192 @@
     return out;
   }
 
-  function pepDolistGroupHtml(dateKey, items) {
+  function splitDolistText(raw) {
+    const text = typeof raw === "string" ? raw.replace(/\r\n/g, "\n") : "";
+    if (text === "") return [];
+    return text.split("\n");
+  }
+
+  function joinDolistLines(lines) {
+    if (!lines || !lines.length) return "";
+    return lines.join("\n");
+  }
+
+  function isLpDolistLine(line) {
+    return String(line == null ? "" : line).indexOf(LP_PREFIX) === 0;
+  }
+
+  function stripDoneDolistLine(line) {
+    return String(line == null ? "" : line).replace(/^\s*(?:✓|✔|☑|\[x\]|v)\s*/i, "");
+  }
+
+  function toggleDolistLine(line) {
+    const raw = String(line == null ? "" : line);
+    if (isLpDolistLine(raw)) return raw;
+    if (isDoneDolistLine(raw)) return stripDoneDolistLine(raw);
+    return "✓ " + raw;
+  }
+
+  function normalizePepDolistTitle(title) {
+    if (typeof title !== "string") return "";
+    const text = title.replace(/\r\n/g, "\n").replace(/\n+/g, " ").trim();
+    if (!text) return "";
+    if (text.indexOf(LP_PREFIX) === 0) return "";
+    return text;
+  }
+
+  function rewriteDolistLine(oldLine, newTitle) {
+    const title = normalizePepDolistTitle(newTitle);
+    if (!title) return null;
+    if (isLpDolistLine(oldLine)) return null;
+    return isDoneDolistLine(oldLine) ? "✓ " + title : title;
+  }
+
+  function findDolistOccurrence(raw, originalLine, occurrence) {
+    const want = String(originalLine == null ? "" : originalLine);
+    const nth = Number(occurrence);
+    if (!Number.isInteger(nth) || nth < 0) return -1;
+    const lines = splitDolistText(raw);
+    let seen = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i] !== want) continue;
+      if (seen === nth) return i;
+      seen += 1;
+    }
+    return -1;
+  }
+
+  function dolistTextForDay(weekObj, day) {
+    const obj = weekObj && typeof weekObj === "object" && !Array.isArray(weekObj) ? weekObj : {};
+    const dolist = obj.dolist && typeof obj.dolist === "object" && !Array.isArray(obj.dolist) ? obj.dolist : null;
+    if (!dolist) return { ok: true, text: "", locked: false };
+    if (dolist[day] == null) return { ok: true, text: "", locked: false };
+    if (typeof dolist[day] !== "string") return { ok: false, text: "", locked: true };
+    return { ok: true, text: dolist[day].replace(/\r\n/g, "\n"), locked: false };
+  }
+
+  function withDayDolist(weekObj, day, nextText) {
+    const obj = clone(weekObj && typeof weekObj === "object" && !Array.isArray(weekObj) ? weekObj : {});
+    if (!obj.dolist || typeof obj.dolist !== "object" || Array.isArray(obj.dolist)) obj.dolist = {};
+    obj.dolist[day] = nextText;
+    return obj;
+  }
+
+  function applyPepDolistOp(weekObj, dateStr, op) {
+    const day = dayKey(dateStr);
+    const weekId = sundayWeekId(dateStr);
+    if (!day || !weekId || checkWeekId(weekId)) {
+      return { ok: false, reason: "bad-id", obj: weekObj };
+    }
+    if (weekObj && weekObj.dolist != null && (typeof weekObj.dolist !== "object" || Array.isArray(weekObj.dolist))) {
+      return { ok: false, reason: "locked", obj: weekObj };
+    }
+    const kind = op && op.type;
+    const current = dolistTextForDay(weekObj, day);
+    if (!current.ok) return { ok: false, reason: "locked", obj: weekObj };
+
+    if (kind === "add") {
+      const line = normalizePepDolistTitle(op && op.title);
+      if (!line) return { ok: false, reason: "empty", obj: weekObj };
+      const next = current.text === "" ? line : current.text.replace(/\n$/, "") + "\n" + line;
+      return { ok: true, obj: withDayDolist(weekObj, day, next), line: line };
+    }
+
+    const originalLine = op && typeof op.line === "string" ? op.line : "";
+    if (!originalLine || isLpDolistLine(originalLine)) {
+      return { ok: false, reason: "not-found", obj: weekObj };
+    }
+    const idx = findDolistOccurrence(current.text, originalLine, op && op.occurrence);
+    if (idx < 0) return { ok: false, reason: "not-found", obj: weekObj };
+    const lines = splitDolistText(current.text);
+    if (kind === "toggle") {
+      lines[idx] = toggleDolistLine(lines[idx]);
+    } else if (kind === "edit") {
+      const rewritten = rewriteDolistLine(lines[idx], op && op.title);
+      if (rewritten == null) return { ok: false, reason: "empty", obj: weekObj };
+      lines[idx] = rewritten;
+    } else if (kind === "delete") {
+      lines.splice(idx, 1);
+    } else {
+      return { ok: false, reason: "bad-op", obj: weekObj };
+    }
+    return { ok: true, obj: withDayDolist(weekObj, day, joinDolistLines(lines)) };
+  }
+
+  function newWeekDolistDoc(day, line) {
+    const dolist = {};
+    dolist[day] = line;
+    return { dolist: dolist };
+  }
+
+  function pepMetaObject(metaDoc) {
+    if (metaDoc == null) return {};
+    if (typeof metaDoc === "string") {
+      const parsed = parseStored({ data: metaDoc });
+      return parsed.ok ? parsed.value : {};
+    }
+    if (typeof metaDoc !== "object" || Array.isArray(metaDoc)) return {};
+    if (typeof metaDoc.data === "string" || (metaDoc.data == null && Object.prototype.hasOwnProperty.call(metaDoc, "updatedAt"))) {
+      const parsed = parseStored(metaDoc);
+      return parsed.ok ? parsed.value : {};
+    }
+    return metaDoc;
+  }
+
+  function pepMetaIsPro(metaDoc) {
+    const obj = pepMetaObject(metaDoc);
+    return !!(obj && obj.pro && obj.pro.active === true);
+  }
+
+  function pepUserIsWebTestPro(user) {
+    if (!user || user.emailVerified !== true) return false;
+    return String(user.email || "").toLowerCase() === WEBTEST_PRO_EMAIL;
+  }
+
+  function isPepPro(metaDoc, user) {
+    return pepUserIsWebTestPro(user) || pepMetaIsPro(metaDoc);
+  }
+
+  function pepDolistGroupHtml(dateKey, items, opts) {
+    opts = opts || {};
     const list = Array.isArray(items) ? items : [];
-    if (!list.length) return "";
+    const pro = opts.pro === true ? true : (opts.pro === false ? false : pepCanEdit());
+    if (!list.length && !pro) return "";
     const rows = list.map(function (item) {
       const done = !!(item && item.done);
       const title = item && item.title != null ? item.title : "";
-      return '<div class="todo-row2 pep-todo-row">' +
-        '<span class="todo-dot pep-todo-dot ' + (done ? "state-done" : "state-todo") + '" aria-hidden="true"></span>' +
+      const line = item && typeof item.line === "string" ? item.line : "";
+      const occurrence = item && Number.isInteger(item.occurrence) ? item.occurrence : 0;
+      if (!pro) {
+        return '<div class="todo-row2 pep-todo-row">' +
+          '<span class="todo-dot pep-todo-dot ' + (done ? "state-done" : "state-todo") + '" aria-hidden="true"></span>' +
+          '<span class="todo-title2' + (done ? " done-text2" : "") + '">' + escapeHtml(title) + "</span>" +
+          "</div>";
+      }
+      const dateAttr = escapeHtml(dateKey || "");
+      const lineAttr = escapeHtml(line);
+      return '<div class="todo-row2 pep-todo-row" data-pep-line="' + lineAttr + '" data-pep-occ="' + occurrence + '">' +
+        '<button type="button" class="todo-dot pep-todo-dot ' + (done ? "state-done" : "state-todo") + '" data-pep-toggle="' + dateAttr + '" title="눌러서 완료 표시"></button>' +
         '<span class="todo-title2' + (done ? " done-text2" : "") + '">' + escapeHtml(title) + "</span>" +
+        '<button type="button" class="icon-btn" data-pep-edit="' + dateAttr + '" title="수정">✎</button>' +
+        '<button type="button" class="icon-btn" data-pep-del="' + dateAttr + '" title="삭제">✕</button>' +
         "</div>";
     }).join("");
-    return '<div class="pep-dolist" data-pep-dolist-date="' + escapeHtml(dateKey || "") + '">' +
+    const hint = pro
+      ? '<p class="pep-dolist-hint">' + escapeHtml(PRO_DOLIST_HINT) + "</p>"
+      : '<p class="pep-dolist-hint">' + escapeHtml(FREE_DOLIST_HINT) + "</p>" +
+        '<p class="pep-dolist-hint pep-dolist-pro-hint">' + escapeHtml(FREE_PRO_HINT) + "</p>";
+    const add = pro
+      ? '<div class="pep-dolist-add mini-add-row">' +
+        '<input type="text" maxlength="200" data-pep-add-input="' + escapeHtml(dateKey || "") + '" placeholder="펩노트 할 일 추가">' +
+        '<button type="button" class="btn gold small" data-pep-add="' + escapeHtml(dateKey || "") + '">추가</button>' +
+        "</div>"
+      : "";
+    return '<div class="pep-dolist' + (pro ? " is-pro" : "") + '" data-pep-dolist-date="' + escapeHtml(dateKey || "") + '">' +
       '<div class="pep-dolist-head">펩노트</div>' +
-      '<p class="pep-dolist-hint">읽기만 할 수 있어요. 고치거나 체크하려면 펩노트에서 해 주세요.</p>' +
+      hint +
       rows +
+      add +
       "</div>";
   }
 
@@ -517,6 +699,9 @@
     if (code === "pep/not-verified") return "펩노트에 로그인됐지만 이메일이 인증되지 않았어요. Google 계정으로 다시 연결해 주세요.";
     if (code === "pep/too-large") return "기록이 너무 길어 펩노트에 넣지 못했어요. 한 문서는 10만 바이트를 넘길 수 없어요.";
     if (code === "pep/bad-json") return "펩노트에 있는 기록을 읽지 못해 덮어쓰지 않았어요.";
+    if (code === "pep/not-pro") return FREE_PRO_HINT;
+    if (code === "pep/stale-dolist") return STALE_DOLIST_TOAST;
+    if (code === "pep/empty-line") return "할 일 내용을 입력해 주세요.";
     if (code === "pep/bad-id") return "2020년부터 2039년 사이의 날짜만 펩노트에 저장할 수 있어요. 주간 기록은 일요일로 시작하는 주만 가능해요.";
     if (code === "pep/no-sdk" || code === "pep/no-editor") return "펩노트 화면을 아직 준비하지 못했어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.";
     if (code === "unavailable" || code === "deadline-exceeded") return "펩노트 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.";
@@ -537,6 +722,7 @@
   let editorApi = null;
   const authWatchers = [];
   const dolistWatchers = [];
+  const proWatchers = [];
   let dolistCache = {};
   let weekUnsubs = {};
   let dolistSession = 0;
@@ -544,6 +730,9 @@
   let lastWatchDates = [];
   let lastWatchCb = null;
   let watching = false;
+  let pepMetaDoc = null;
+  let pepPro = false;
+  let metaUnsub = null;
 
   function isNative() {
     try {
@@ -638,7 +827,9 @@
     const life = lifeUser();
     const mismatch = life && life.email && user.email && life.email !== user.email
       ? '<p class="pep-sync-note">캘린더에는 연결된 펩노트 계정(' + escapeHtml(user.email) + ")의 DO LIST가 보여요.</p>"
-      : '<p class="pep-sync-note">펩노트 DO LIST는 캘린더에 읽기 전용으로 보여요. 수정은 펩노트에서 해 주세요.</p>';
+      : (isPepProNow()
+        ? '<p class="pep-sync-note">펩노트 Pro라서 캘린더에서 DO LIST를 체크하고 고칠 수 있어요.</p>'
+        : '<p class="pep-sync-note">펩노트 DO LIST는 캘린더에 읽기 전용으로 보여요. 수정은 펩노트에서 해 주세요. 여기서 체크하거나 고치는 것은 펩노트 Pro 기능이에요.</p>');
     return '<div class="pep-sync" data-pep-sync' + jumpAttr + '>' +
       '<div class="pep-sync-text">펩노트 연결됨 (' + escapeHtml(email) + ")" + verified + "</div>" +
       mismatch +
@@ -703,6 +894,7 @@
         emitAuth();
         if (canWrite() && dirty.size) flushDirty();
         resumePepWatch();
+        resumePepMetaWatch();
       });
     }
     return Promise.resolve(pepAuth);
@@ -926,11 +1118,18 @@
       const keepDates = lastWatchDates.slice();
       const keepCb = lastWatchCb;
       stopPepWatch();
+      stopPepMetaWatch();
       dolistCache = {};
+      pepMetaDoc = null;
+      pepPro = pepUserIsWebTestPro(user);
       dolistSession += 1;
       dolistUid = uid;
       emitDolist();
+      emitPro();
       if (keepWatch && keepDates.length && uid) watchPepWeeks(keepDates, keepCb);
+      if (uid) watchPepMeta();
+    } else {
+      refreshPepPro();
     }
     authWatchers.forEach(function (fn) {
       try { fn(user); } catch (e) { /* ignore */ }
@@ -1087,7 +1286,13 @@
   function getPepDolist(dateStr) {
     const list = dolistCache[dateStr];
     return Array.isArray(list) ? list.map(function (item) {
-      return { id: item.id, title: item.title, done: !!item.done };
+      return {
+        id: item.id,
+        title: item.title,
+        done: !!item.done,
+        line: typeof item.line === "string" ? item.line : "",
+        occurrence: Number.isInteger(item.occurrence) ? item.occurrence : 0
+      };
     }) : [];
   }
 
@@ -1097,12 +1302,16 @@
 
   function clearPepDolist() {
     stopPepWatch();
+    stopPepMetaWatch();
     dolistCache = {};
+    pepMetaDoc = null;
+    pepPro = false;
     dolistSession += 1;
     dolistUid = "";
     lastWatchDates = [];
     lastWatchCb = null;
     emitDolist();
+    emitPro();
   }
 
   function ingestWeekSnap(weekId, snap, session, uid) {
@@ -1149,6 +1358,7 @@
         dolistSession += 1;
       }
       dolistUid = uid;
+      watchPepMeta();
       const session = dolistSession;
       const needed = {};
       weekIdsForDates(lastWatchDates).forEach(function (id) { needed[id] = true; });
@@ -1168,6 +1378,294 @@
   function resumePepWatch() {
     if (!watching || !lastWatchDates.length) return;
     watchPepWeeks(lastWatchDates, lastWatchCb);
+  }
+
+  function isPepProNow() {
+    const user = pepAuth && pepAuth.currentUser;
+    return isPepPro(pepMetaDoc, user);
+  }
+
+  function pepCanEdit() {
+    return canWrite() && isPepProNow();
+  }
+
+  function emitPro() {
+    proWatchers.forEach(function (fn) {
+      try { fn(pepPro); } catch (e) { /* ignore */ }
+    });
+    refreshBars();
+    emitDolist();
+  }
+
+  function onPepPro(fn) {
+    if (typeof fn === "function") proWatchers.push(fn);
+  }
+
+  function refreshPepPro() {
+    const next = isPepProNow();
+    if (next === pepPro) return;
+    pepPro = next;
+    emitPro();
+  }
+
+  function stopPepMetaWatch() {
+    if (typeof metaUnsub === "function") {
+      try { metaUnsub(); } catch (e) { /* ignore */ }
+    }
+    metaUnsub = null;
+  }
+
+  function ingestMetaSnap(snap, session, uid) {
+    if (session !== dolistSession) return;
+    const user = pepAuth && pepAuth.currentUser;
+    if (!user || String(user.uid) !== uid) return;
+    pepMetaDoc = snap && snap.exists ? (snap.data() || {}) : null;
+    refreshPepPro();
+  }
+
+  function watchPepMeta() {
+    const sessionAtStart = dolistSession;
+    return ensure().then(function () {
+      if (sessionAtStart !== dolistSession) return;
+      const user = pepAuth && pepAuth.currentUser;
+      if (!user || !pepDb) {
+        stopPepMetaWatch();
+        pepMetaDoc = null;
+        refreshPepPro();
+        return;
+      }
+      const uid = String(user.uid);
+      stopPepMetaWatch();
+      const session = dolistSession;
+      const ref = pepDb.collection("users").doc(uid).collection("profile").doc("meta");
+      metaUnsub = ref.onSnapshot(function (snap) {
+        ingestMetaSnap(snap, session, uid);
+      }, function () { /* 읽기 실패 시 이전 Pro 상태를 유지해요 */ });
+    });
+  }
+
+  function resumePepMetaWatch() {
+    const user = pepAuth && pepAuth.currentUser;
+    if (!user) {
+      stopPepMetaWatch();
+      pepMetaDoc = null;
+      refreshPepPro();
+      return;
+    }
+    watchPepMeta();
+  }
+
+  function staleDolistError() {
+    const err = new Error("stale-dolist");
+    err.code = "pep/stale-dolist";
+    return err;
+  }
+
+  function writePepDolist(dateStr, op) {
+    return enqueue(function () {
+      if (!canWrite()) {
+        const err = new Error("not-verified");
+        err.code = pepAuth && pepAuth.currentUser ? "pep/not-verified" : "unauthenticated";
+        showMessage(explainError(err));
+        return Promise.resolve();
+      }
+      if (!isPepProNow()) {
+        if (hooks && typeof hooks.showToast === "function") hooks.showToast(FREE_PRO_HINT);
+        return Promise.resolve();
+      }
+      const day = dayKey(dateStr);
+      const weekId = sundayWeekId(dateStr);
+      if (!day || checkWeekId(weekId)) {
+        const err = badId();
+        showMessage(explainError(err));
+        return Promise.resolve();
+      }
+      if (!pepDb) {
+        const err = new Error("no-sdk");
+        err.code = "pep/no-sdk";
+        showMessage(explainError(err));
+        return Promise.resolve();
+      }
+      const user = pepAuth.currentUser;
+      const ref = pepDb.collection("users").doc(user.uid).collection("weeks").doc(weekId);
+      return pepDb.runTransaction(function (tx) {
+        return tx.get(ref).then(function (snap) {
+          if (!snap.exists) {
+            if (!op || op.type !== "add") throw staleDolistError();
+            const created = applyPepDolistOp({}, dateStr, op);
+            if (!created.ok) {
+              const err = new Error(created.reason || "bad-op");
+              err.code = created.reason === "empty" ? "pep/empty-line" : "pep/stale-dolist";
+              throw err;
+            }
+            const payload = buildPayload(newWeekDolistDoc(day, created.line), Date.now());
+            if (!payload) {
+              const err = new Error("too-large");
+              err.code = "pep/too-large";
+              throw err;
+            }
+            tx.set(ref, payload);
+            return created.obj;
+          }
+          const parsed = parseStored(snap.data() || {});
+          if (!parsed.ok) {
+            const err = new Error("bad-json");
+            err.code = "pep/bad-json";
+            throw err;
+          }
+          const applied = applyPepDolistOp(parsed.value, dateStr, op);
+          if (!applied.ok) {
+            if (applied.reason === "empty") {
+              const err = new Error("empty-line");
+              err.code = "pep/empty-line";
+              throw err;
+            }
+            throw staleDolistError();
+          }
+          const payload = buildPayload(applied.obj, Date.now());
+          if (!payload) {
+            const err = new Error("too-large");
+            err.code = "pep/too-large";
+            throw err;
+          }
+          tx.set(ref, payload);
+          return applied.obj;
+        });
+      }).then(function (obj) {
+        putWeekCache(weekId, obj);
+        emitDolist();
+      }, function (err) {
+        if (err && err.code === "pep/stale-dolist") {
+          if (hooks && typeof hooks.showToast === "function") hooks.showToast(STALE_DOLIST_TOAST);
+          return;
+        }
+        if (err && err.code === "pep/empty-line") {
+          if (hooks && typeof hooks.showToast === "function") hooks.showToast("할 일 내용을 입력해 주세요.");
+          return;
+        }
+        showMessage(explainError(err));
+      });
+    });
+  }
+
+  function pepRowTarget(btn) {
+    const row = btn && btn.closest ? btn.closest(".pep-todo-row") : null;
+    if (!row) return null;
+    const line = row.getAttribute("data-pep-line") || "";
+    const occurrence = Number(row.getAttribute("data-pep-occ"));
+    return {
+      line: line,
+      occurrence: Number.isInteger(occurrence) ? occurrence : 0
+    };
+  }
+
+  function beginPepEdit(row, dateStr) {
+    if (!row || row.dataset.pepEditing === "1") return;
+    const titleEl = row.querySelector(".todo-title2");
+    if (!titleEl) return;
+    row.dataset.pepEditing = "1";
+    const current = titleEl.textContent || "";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "pep-edit-input";
+    input.maxLength = 200;
+    input.value = current;
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "btn gold small";
+    save.textContent = "저장";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn outline small";
+    cancel.textContent = "취소";
+    titleEl.replaceWith(input);
+    row.querySelectorAll("[data-pep-edit], [data-pep-del]").forEach(function (el) { el.hidden = true; });
+    row.appendChild(save);
+    row.appendChild(cancel);
+    input.focus();
+    input.select();
+    const finish = function (commit) {
+      if (!commit) {
+        const span = document.createElement("span");
+        const done = !!(row.querySelector(".pep-todo-dot.state-done"));
+        span.className = "todo-title2" + (done ? " done-text2" : "");
+        span.textContent = current;
+        if (input.parentNode) input.replaceWith(span);
+        row.querySelectorAll("[data-pep-edit], [data-pep-del]").forEach(function (el) { el.hidden = false; });
+        if (save.parentNode) save.remove();
+        if (cancel.parentNode) cancel.remove();
+        delete row.dataset.pepEditing;
+        return;
+      }
+      const target = pepRowTarget(row);
+      writePepDolist(dateStr, {
+        type: "edit",
+        line: target && target.line,
+        occurrence: target && target.occurrence,
+        title: input.value
+      }).catch(function () {});
+    };
+    save.addEventListener("click", function () { finish(true); });
+    cancel.addEventListener("click", function () { finish(false); });
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+      if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+    });
+  }
+
+  function bindPepDolistUi(root) {
+    if (typeof document === "undefined") return;
+    const scope = root || document;
+    scope.querySelectorAll("[data-pep-toggle]").forEach(function (btn) {
+      if (btn.dataset.pepBound) return;
+      btn.dataset.pepBound = "1";
+      btn.addEventListener("click", function () {
+        const target = pepRowTarget(btn);
+        if (!target) return;
+        writePepDolist(btn.getAttribute("data-pep-toggle"), {
+          type: "toggle",
+          line: target.line,
+          occurrence: target.occurrence
+        }).catch(function () {});
+      });
+    });
+    scope.querySelectorAll("[data-pep-edit]").forEach(function (btn) {
+      if (btn.dataset.pepBound) return;
+      btn.dataset.pepBound = "1";
+      btn.addEventListener("click", function () {
+        beginPepEdit(btn.closest(".pep-todo-row"), btn.getAttribute("data-pep-edit"));
+      });
+    });
+    scope.querySelectorAll("[data-pep-del]").forEach(function (btn) {
+      if (btn.dataset.pepBound) return;
+      btn.dataset.pepBound = "1";
+      btn.addEventListener("click", function () {
+        const target = pepRowTarget(btn);
+        if (!target) return;
+        writePepDolist(btn.getAttribute("data-pep-del"), {
+          type: "delete",
+          line: target.line,
+          occurrence: target.occurrence
+        }).catch(function () {});
+      });
+    });
+    scope.querySelectorAll("[data-pep-add]").forEach(function (btn) {
+      if (btn.dataset.pepBound) return;
+      btn.dataset.pepBound = "1";
+      const dateStr = btn.getAttribute("data-pep-add");
+      const box = btn.parentNode;
+      const input = box ? box.querySelector("[data-pep-add-input]") : null;
+      const submit = function () {
+        writePepDolist(dateStr, { type: "add", title: input ? input.value : "" }).catch(function () {});
+      };
+      btn.addEventListener("click", submit);
+      if (input && !input.dataset.pepBound) {
+        input.dataset.pepBound = "1";
+        input.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter") { ev.preventDefault(); submit(); }
+        });
+      }
+    });
   }
 
   function install(nextHooks) {
@@ -1209,12 +1707,31 @@
     extractPepDolist: extractPepDolist,
     weekIdsForDates: weekIdsForDates,
     pepDolistGroupHtml: pepDolistGroupHtml,
+    splitDolistText: splitDolistText,
+    toggleDolistLine: toggleDolistLine,
+    stripDoneDolistLine: stripDoneDolistLine,
+    rewriteDolistLine: rewriteDolistLine,
+    normalizePepDolistTitle: normalizePepDolistTitle,
+    findDolistOccurrence: findDolistOccurrence,
+    applyPepDolistOp: applyPepDolistOp,
+    newWeekDolistDoc: newWeekDolistDoc,
+    pepMetaIsPro: pepMetaIsPro,
+    pepUserIsWebTestPro: pepUserIsWebTestPro,
+    isPepPro: isPepPro,
+    isPepProNow: isPepProNow,
+    pepCanEdit: pepCanEdit,
+    STALE_DOLIST_TOAST: STALE_DOLIST_TOAST,
+    WEBTEST_PRO_EMAIL: WEBTEST_PRO_EMAIL,
     getPepDolist: getPepDolist,
     pepHasDolist: pepHasDolist,
     watchPepWeeks: watchPepWeeks,
+    watchPepMeta: watchPepMeta,
     stopPepWatch: stopPepWatch,
     clearPepDolist: clearPepDolist,
     onPepDolist: onPepDolist,
+    onPepPro: onPepPro,
+    writePepDolist: writePepDolist,
+    bindPepDolistUi: bindPepDolistUi,
     applyPepWeekDoc: applyPepWeekDoc,
     pepDolistSession: function () { return dolistSession; },
     buildPayload: buildPayload,
