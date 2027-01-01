@@ -1,4 +1,4 @@
-const CACHE_NAME = "deungbul-cache-v30";
+const CACHE_NAME = "deungbul-cache-v31";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -17,6 +17,7 @@ const APP_SHELL = [
   "./pepnote-panel.js",
   "./memo-select.js",
   "./quotes-data.js",
+  "./bible-story-videos.js",
   "./tts-speech.js",
   "./recite-test.js",
   "./navigator-verses.json",
