@@ -121,6 +121,10 @@
       closePassageViewer();
       return;
     }
+    if (typeof DailyReport !== "undefined" && DailyReport.isOpen && DailyReport.isOpen()) {
+      DailyReport.close();
+      return;
+    }
     var modal = document.getElementById("modalBackdrop");
     if (modal && modal.classList.contains("open") && typeof requestCloseModal === "function") {
       requestCloseModal();
