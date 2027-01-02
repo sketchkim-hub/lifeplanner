@@ -243,14 +243,14 @@ assert.doesNotMatch(sw, /deungbul-cache-v13/);
 assert.match(sw, /\.\/bible-marks\.js/);
 assert.match(manifest, /android:name="android\.hardware\.screen\.portrait"\s+android:required="false"/);
 assert.match(manifest, /android:name="android\.hardware\.screen\.landscape"\s+android:required="false"/);
-{ const m = gradle.match(/^\s*versionCode (\d+)/m); assert.ok(m && Number(m[1]) === 12, "versionCode must be 12"); }
-assert.match(gradle, /versionName "1\.0\.11"/);
+{ const m = gradle.match(/^\s*versionCode (\d+)/m); assert.ok(m && Number(m[1]) === 13, "versionCode must be 13"); }
+assert.match(gradle, /versionName "1\.0\.12"/);
 {
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8"));
-  assert.equal(pkg.version, "1.0.11");
-  assert.equal(lock.version, "1.0.11");
-  assert.equal(lock.packages[""].version, "1.0.11");
+  assert.equal(pkg.version, "1.0.12");
+  assert.equal(lock.version, "1.0.12");
+  assert.equal(lock.packages[""].version, "1.0.12");
 }
 
 console.log("verify-bible-marks: ok");
