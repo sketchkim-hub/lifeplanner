@@ -1,5 +1,5 @@
 /**
- * 비전 영상 고정 목록: 15개 유효 ID, 묶음 순서, 지연 iframe, 이스케이프.
+ * 비전 영상 고정 목록: 12개 유효 ID, 묶음 순서, 지연 iframe, 이스케이프.
  *
  * Run: node scripts/verify-bible-story-videos.mjs
  */
@@ -21,16 +21,13 @@ const EXPECTED = [
   { heading: "추천 · 도슨 트로트맨", category: "featured", videos: [
     { id: "VQ_dVYTjLb0", title: "Born to Reproduce - Early History of The Navigators", channel: "The Navigators", duration: "5:15", lang: "en", koreanAudio: true },
     { id: "cqW_TjjddFU", title: "한 영혼 살리는 비전 / 도슨 트로트맨", channel: "lnck", duration: "4:59", lang: "ko" },
-    { id: "6hDd74K4Hxs", title: "복음 연구 책보고 #5 성경말씀 암송을 통해 주님께 돌아오다(도슨 트로트맨)", channel: "복음연구소 G-Lab", duration: "10:47", lang: "ko" },
     { id: "AzQXZ4YOzRU", title: "Born to Reproduce | Dawson Trotman", channel: "The Navigators", duration: "48:22", lang: "en", koreanAudio: true },
     { id: "-NyCzlF2nY0", title: "The Need of the Hour | Dawson Trotman", channel: "The Navigators", duration: "53:53", lang: "en", koreanAudio: true }
   ]},
   { heading: "네비게이토 비전·훈련", category: "navigators", videos: [
-    { id: "Jgfi8sVBNmM", title: "6.도슨트로트맨의수레바퀴예화.김경호선교사", channel: "마나소나이", duration: "10:12", lang: "ko" },
     { id: "u59vUOR74UI", title: "The Wheel Illustration", channel: "The Navigators", duration: "2:43", lang: "en" },
     { id: "LBkmZ8JXp10", title: "Casting the Vision of Discipleship | Harvest Episode 01", channel: "The Navigators", duration: "7:37", lang: "en", koreanAudio: true },
-    { id: "Nt2UheYv02o", title: "2:7 Series - A Proven Tool for Making Disciples", channel: "NavPress", duration: "4:34", lang: "en" },
-    { id: "xHqIY0L5Sfw", title: "네비게이토 성경암송 방법과 주제별 성경암송의 장점과단점", channel: "하심모(하나님과 심쿵한 모험)", duration: "8:25", lang: "ko" }
+    { id: "Nt2UheYv02o", title: "2:7 Series - A Proven Tool for Making Disciples", channel: "NavPress", duration: "4:34", lang: "en" }
   ]},
   { heading: "세계비전 훈련", category: "world", videos: [
     { id: "jSXkTFkLP2c", title: "Navigators | World Missions", channel: "The Navigators", duration: "2:05", lang: "en" },
@@ -61,9 +58,13 @@ assert.deepEqual(groups.map((g) => g.heading), EXPECTED.map((g) => g.heading));
 assert.deepEqual(Videos.SECTIONS.map((s) => s.heading), EXPECTED.map((g) => g.heading));
 
 const all = Videos.videos();
-assert.equal(all.length, 15, "expected 15 curated videos");
+assert.equal(all.length, 12, "expected 12 curated videos");
 const ids = all.map((v) => v.id);
-assert.equal(new Set(ids).size, 15, "video IDs must be unique");
+assert.equal(new Set(ids).size, 12, "video IDs must be unique");
+for (const removed of ["6hDd74K4Hxs", "Jgfi8sVBNmM", "xHqIY0L5Sfw"]) {
+  assert.equal(ids.includes(removed), false, "removed video must stay out: " + removed);
+  assert.equal(Videos.findVideo(removed), null);
+}
 for (const video of all) {
   assert.equal(Videos.isValidId(video.id), true, "invalid id " + video.id);
   for (const field of ["id", "title", "channel", "category", "lang", "duration"]) {
@@ -97,7 +98,10 @@ assert.match(feed, /추천 · 도슨 트로트맨/);
 assert.match(feed, /네비게이토 비전·훈련/);
 assert.match(feed, /세계비전 훈련/);
 assert.equal((feed.match(/<iframe/g) || []).length, 0, "feed must not insert iframes before play");
-assert.equal((feed.match(/class="shorts-card"/g) || []).length, 15);
+assert.equal((feed.match(/class="shorts-card"/g) || []).length, 12);
+assert.doesNotMatch(feed, /6hDd74K4Hxs/);
+assert.doesNotMatch(feed, /Jgfi8sVBNmM/);
+assert.doesNotMatch(feed, /xHqIY0L5Sfw/);
 assert.match(feed, /https:\/\/i\.ytimg\.com\/vi\/VQ_dVYTjLb0\/hqdefault\.jpg/);
 assert.match(feed, /https:\/\/i\.ytimg\.com\/vi\/-NyCzlF2nY0\/hqdefault\.jpg/);
 assert.match(feed, /YouTube에서 보기/);
@@ -153,7 +157,8 @@ assert.doesNotMatch(html, /referrerpolicy\s*=\s*["']no-referrer["']/);
 const videosJs = readFileSync(path.join(root, "bible-story-videos.js"), "utf8");
 assert.match(videosJs, /youtube-nocookie\.com\/embed\//);
 assert.doesNotMatch(videosJs, /referrerpolicy/);
-assert.match(sw, /deungbul-cache-v33/);
+assert.match(sw, /deungbul-cache-v34/);
+assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v29/);
@@ -167,8 +172,11 @@ assert.match(privacy, /비전 영상/);
 assert.doesNotMatch(privacy, /성경이야기/);
 assert.match(privacy, /개인정보 보호 강화 모드/);
 assert.doesNotMatch(videosJs, /성경이야기/);
+assert.doesNotMatch(videosJs, /6hDd74K4Hxs/);
+assert.doesNotMatch(videosJs, /Jgfi8sVBNmM/);
+assert.doesNotMatch(videosJs, /xHqIY0L5Sfw/);
 
-console.log("verify-bible-story-videos: list ok (15 unique IDs, grouping, escaping)");
+console.log("verify-bible-story-videos: list ok (12 unique IDs, grouping, escaping)");
 
 function findChrome() {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
@@ -366,9 +374,9 @@ try {
   assert.deepEqual(opened.headings, ["추천 · 도슨 트로트맨", "네비게이토 비전·훈련", "세계비전 훈련"]);
   assert.equal(opened.tabLabel, "비전 영상");
   assert.equal(opened.sectionTitle, "🎬 비전 영상");
-  assert.equal(opened.cardCount, 15);
+  assert.equal(opened.cardCount, 12);
   assert.equal(opened.iframeCount, 0);
-  assert.equal(opened.playCount, 15);
+  assert.equal(opened.playCount, 12);
   assert.match(opened.intro, /네비게이토/);
   assert.match(opened.intro, /도슨 트로트맨/);
   assert.match(opened.intro, /세계비전/);
@@ -413,7 +421,7 @@ try {
   assert.equal(played.allowfullscreen, true);
   assert.equal(played.referrerpolicy, null);
   assert.equal(played.title, "Born to Reproduce - Early History of The Navigators");
-  assert.equal(played.playLeft, 14);
+  assert.equal(played.playLeft, 11);
   assert.equal(played.otherEmbedsHaveIframe, 0);
 
   await evaluate(`document.querySelector('[data-shorts-play="-NyCzlF2nY0"]').click()`);
