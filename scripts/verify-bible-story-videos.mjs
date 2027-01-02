@@ -1,5 +1,5 @@
 /**
- * 비전 영상 고정 목록: 12개 유효 ID, 묶음 순서, 지연 iframe, 이스케이프.
+ * 비전 영상 고정 목록: 15개 유효 ID, 묶음 순서, 지연 iframe, 이스케이프.
  *
  * Run: node scripts/verify-bible-story-videos.mjs
  */
@@ -26,6 +26,9 @@ const EXPECTED = [
   ]},
   { heading: "네비게이토 비전·훈련", category: "navigators", videos: [
     { id: "u59vUOR74UI", title: "The Wheel Illustration", channel: "The Navigators", duration: "2:43", lang: "en" },
+    { id: "gPvpEnHHeEA", title: "The Bridge to Life Illustration", channel: "The Navigators", duration: "2:55", lang: "en" },
+    { id: "2m10fUWF-B8", title: "The Prayer Hand Illustration", channel: "The Navigators", duration: "3:06", lang: "en" },
+    { id: "3B3GXMi4wZw", title: "The Word Hand Illustration", channel: "The Navigators", duration: "3:26", lang: "en" },
     { id: "LBkmZ8JXp10", title: "Casting the Vision of Discipleship | Harvest Episode 01", channel: "The Navigators", duration: "7:37", lang: "en", koreanAudio: true },
     { id: "Nt2UheYv02o", title: "2:7 Series - A Proven Tool for Making Disciples", channel: "NavPress", duration: "4:34", lang: "en" }
   ]},
@@ -58,9 +61,10 @@ assert.deepEqual(groups.map((g) => g.heading), EXPECTED.map((g) => g.heading));
 assert.deepEqual(Videos.SECTIONS.map((s) => s.heading), EXPECTED.map((g) => g.heading));
 
 const all = Videos.videos();
-assert.equal(all.length, 12, "expected 12 curated videos");
+assert.equal(all.length, 15, "expected 15 curated videos");
 const ids = all.map((v) => v.id);
-assert.equal(new Set(ids).size, 12, "video IDs must be unique");
+assert.equal(new Set(ids).size, 15, "video IDs must be unique");
+assert.equal(ids.includes("GAKyLSjkI8s"), false, "older Word Hand upload must stay out");
 for (const removed of ["6hDd74K4Hxs", "Jgfi8sVBNmM", "xHqIY0L5Sfw"]) {
   assert.equal(ids.includes(removed), false, "removed video must stay out: " + removed);
   assert.equal(Videos.findVideo(removed), null);
@@ -90,6 +94,13 @@ for (let i = 0; i < EXPECTED.length; i++) {
 
 assert.deepEqual(Videos.langBadges(Videos.findVideo("VQ_dVYTjLb0")), ["영어", "한국어 오디오 트랙"]);
 assert.deepEqual(Videos.langBadges(Videos.findVideo("u59vUOR74UI")), ["영어"]);
+assert.deepEqual(Videos.langBadges(Videos.findVideo("gPvpEnHHeEA")), ["영어"]);
+assert.deepEqual(Videos.langBadges(Videos.findVideo("2m10fUWF-B8")), ["영어"]);
+assert.deepEqual(Videos.langBadges(Videos.findVideo("3B3GXMi4wZw")), ["영어"]);
+assert.equal(Videos.findVideo("gPvpEnHHeEA").koreanAudio, false);
+assert.equal(Videos.findVideo("2m10fUWF-B8").koreanAudio, false);
+assert.equal(Videos.findVideo("3B3GXMi4wZw").koreanAudio, false);
+assert.equal(Videos.findVideo("3B3GXMi4wZw").title, "The Word Hand Illustration");
 assert.deepEqual(Videos.langBadges(Videos.findVideo("cqW_TjjddFU")), []);
 assert.equal(Videos.COPYRIGHT_NOTE, "영상의 저작권은 각 채널에 있으며, 유튜브 임베드로만 제공합니다.");
 
@@ -98,7 +109,7 @@ assert.match(feed, /추천 · 도슨 트로트맨/);
 assert.match(feed, /네비게이토 비전·훈련/);
 assert.match(feed, /세계비전 훈련/);
 assert.equal((feed.match(/<iframe/g) || []).length, 0, "feed must not insert iframes before play");
-assert.equal((feed.match(/class="shorts-card"/g) || []).length, 12);
+assert.equal((feed.match(/class="shorts-card"/g) || []).length, 15);
 assert.doesNotMatch(feed, /6hDd74K4Hxs/);
 assert.doesNotMatch(feed, /Jgfi8sVBNmM/);
 assert.doesNotMatch(feed, /xHqIY0L5Sfw/);
@@ -176,7 +187,7 @@ assert.doesNotMatch(videosJs, /6hDd74K4Hxs/);
 assert.doesNotMatch(videosJs, /Jgfi8sVBNmM/);
 assert.doesNotMatch(videosJs, /xHqIY0L5Sfw/);
 
-console.log("verify-bible-story-videos: list ok (12 unique IDs, grouping, escaping)");
+console.log("verify-bible-story-videos: list ok (15 unique IDs, grouping, escaping)");
 
 function findChrome() {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
@@ -374,9 +385,9 @@ try {
   assert.deepEqual(opened.headings, ["추천 · 도슨 트로트맨", "네비게이토 비전·훈련", "세계비전 훈련"]);
   assert.equal(opened.tabLabel, "비전 영상");
   assert.equal(opened.sectionTitle, "🎬 비전 영상");
-  assert.equal(opened.cardCount, 12);
+  assert.equal(opened.cardCount, 15);
   assert.equal(opened.iframeCount, 0);
-  assert.equal(opened.playCount, 12);
+  assert.equal(opened.playCount, 15);
   assert.match(opened.intro, /네비게이토/);
   assert.match(opened.intro, /도슨 트로트맨/);
   assert.match(opened.intro, /세계비전/);
@@ -421,7 +432,7 @@ try {
   assert.equal(played.allowfullscreen, true);
   assert.equal(played.referrerpolicy, null);
   assert.equal(played.title, "Born to Reproduce - Early History of The Navigators");
-  assert.equal(played.playLeft, 11);
+  assert.equal(played.playLeft, 14);
   assert.equal(played.otherEmbedsHaveIframe, 0);
 
   await evaluate(`document.querySelector('[data-shorts-play="-NyCzlF2nY0"]').click()`);
