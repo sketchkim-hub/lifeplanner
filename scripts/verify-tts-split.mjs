@@ -146,6 +146,8 @@ assert.match(html, /function pauseTTS\(\)/);
 assert.match(html, /function resumeTTS\(\)/);
 const sw = readFileSync(path.join(root, "sw.js"), "utf8");
 assert.match(sw, /deungbul-cache-v35/);
+assert.doesNotMatch(sw, /deungbul-cache-v34/);
+assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);

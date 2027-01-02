@@ -74,6 +74,8 @@ assert.match(html, /data-qtheme/);
 assert.match(html, /id="qa_theme"/);
 assert.match(html, /주제별 기본 명언 100개/);
 assert.match(sw, /deungbul-cache-v35/);
+assert.doesNotMatch(sw, /deungbul-cache-v34/);
+assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);

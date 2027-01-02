@@ -46,6 +46,8 @@ function plain(html) {
 const html = readFileSync(path.join(root, "index.html"), "utf8");
 const sw = readFileSync(path.join(root, "sw.js"), "utf8");
 assert.match(sw, /deungbul-cache-v35/);
+assert.doesNotMatch(sw, /deungbul-cache-v34/);
+assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);

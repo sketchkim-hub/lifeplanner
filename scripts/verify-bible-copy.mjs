@@ -98,6 +98,8 @@ assert.match(html, /BibleMarks\.LONG_PRESS_MS/);
 assert.match(html, /id="bibleCopyBar"|bibleCopyBar/);
 assert.match(html, /선택 해제/);
 assert.match(sw, /deungbul-cache-v35/);
+assert.doesNotMatch(sw, /deungbul-cache-v34/);
+assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);
