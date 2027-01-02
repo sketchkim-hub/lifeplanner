@@ -23,6 +23,9 @@ assert.equal(Thanks.STORAGE_KEY, "lp_hundred_thanks");
 assert.equal(Thanks.GUEST_ID, "guest");
 assert.equal(Thanks.ROUND_SIZE, 100);
 assert.equal(Thanks.MAX_ITEM, 300);
+assert.equal(Thanks.MAX_CATEGORIES, 10);
+assert.deepEqual(Thanks.DEFAULT_CATEGORY_NAMES, ["가정", "건강", "신앙", "교회", "일·사업", "관계", "자연", "물질·공급", "배움", "기타"]);
+assert.equal(Thanks.emptyData().categories.length, 10);
 
 assert.deepEqual(Thanks.splitLines("첫째\n\n둘째\n첫째"), ["첫째", "둘째"]);
 assert.equal(Thanks.sourceLabel("prayer"), "기도제목");
@@ -108,6 +111,90 @@ assert.deepEqual(Thanks.normalize({
   current: 1
 }).rounds[0].items.map((item) => item.text), ["남김"]);
 
+const legacy = Thanks.normalize({
+  rounds: [{ n: 1, items: [
+    { id: "old-a", text: "옛 첫째", date: "2027-01-02", source: "direct" },
+    { id: "old-b", text: "옛 둘째", date: "2027-01-02", source: "direct" }
+  ] }],
+  current: 1
+});
+assert.equal(legacy.categories.length, 10);
+assert.equal(legacy.categories[0].name, "가정");
+assert.equal(legacy.rounds[0].items[0].categoryId, "");
+assert.equal(legacy.rounds[0].items[0].order, 1);
+assert.equal(legacy.rounds[0].items[1].order, 2);
+assert.deepEqual(legacy.rounds[0].items.map((item) => item.text), ["옛 첫째", "옛 둘째"]);
+
+let ordered = Thanks.emptyData();
+ordered = Thanks.addItem(ordered, { text: "하나", date: "2027-01-02", categoryId: "c1" }, 4000).data;
+ordered = Thanks.addItem(ordered, { text: "둘", date: "2027-01-02", categoryId: "c2" }, 4001).data;
+ordered = Thanks.addItem(ordered, { text: "셋", date: "2027-01-02" }, 4002).data;
+assert.deepEqual(Thanks.currentRound(ordered).items.map((item) => item.text), ["하나", "둘", "셋"]);
+const moved = Thanks.moveItem(ordered, Thanks.currentRound(ordered).items[2].id, -1, 4003);
+assert.equal(moved.status, "ok");
+ordered = moved.data;
+assert.deepEqual(Thanks.currentRound(ordered).items.map((item) => item.text), ["하나", "셋", "둘"]);
+assert.deepEqual(Thanks.currentRound(ordered).items.map((item) => item.order), [1, 2, 3]);
+const edge = Thanks.moveItem(ordered, Thanks.currentRound(ordered).items[0].id, -1, 4004);
+assert.equal(edge.status, "edge");
+const jumped = Thanks.moveItemTo(ordered, Thanks.currentRound(ordered).items[2].id, 0, 4006);
+assert.equal(jumped.status, "ok");
+assert.deepEqual(Thanks.currentRound(jumped.data).items.map((item) => item.text), ["둘", "하나", "셋"]);
+ordered = jumped.data;
+ordered = Thanks.moveItemTo(ordered, Thanks.currentRound(ordered).items[0].id, 2, 4007).data;
+assert.deepEqual(Thanks.currentRound(ordered).items.map((item) => item.text), ["하나", "셋", "둘"]);
+assert.deepEqual(Thanks.bookletItems(ordered).map((item) => item.text), ["하나", "셋", "둘"]);
+assert.equal(Thanks.bookletItems(ordered)[0].category, "가정");
+assert.equal(Thanks.bookletItems(ordered)[1].category, "");
+assert.equal(Thanks.categoryCounts(ordered).c1, 1);
+assert.equal(Thanks.categoryCounts(ordered).none, 1);
+
+const recategorized = Thanks.updateItem(ordered, Thanks.currentRound(ordered).items[1].id, "셋", 4005, { categoryId: "c3" });
+assert.equal(recategorized.status, "ok");
+ordered = recategorized.data;
+assert.equal(Thanks.currentRound(ordered).items[1].categoryId, "c3");
+
+let cats = Thanks.emptyData();
+for (let i = 0; i < 10; i++) {
+  const removed = Thanks.removeCategory(cats, cats.categories[0].id, 4100 + i);
+  assert.equal(removed.status, "ok");
+  cats = removed.data;
+}
+assert.equal(cats.categories.length, 0);
+const eleventh = Thanks.addCategory(cats, "새영역", 4200);
+assert.equal(eleventh.status, "ok");
+cats = eleventh.data;
+assert.equal(cats.categories[0].name, "새영역");
+const renamed = Thanks.renameCategory(cats, cats.categories[0].id, "바꾼영역", 4201);
+assert.equal(renamed.status, "ok");
+cats = renamed.data;
+assert.equal(cats.categories[0].name, "바꾼영역");
+let xssCats = Thanks.removeCategory(Thanks.emptyData(), "c10", 4202).data;
+const xssCat = Thanks.addCategory(xssCats, "<b>가정</b>", 4203);
+assert.equal(xssCat.status, "ok");
+assert.equal(xssCat.category.name, "<b>가정</b>");
+let fullCats = Thanks.emptyData();
+const blocked = Thanks.addCategory(fullCats, "열한번째", 4204);
+assert.equal(blocked.status, "limit");
+fullCats = Thanks.addItem(fullCats, { text: "가정 감사", date: "2027-01-02", categoryId: "c1" }, 4205).data;
+const dropped = Thanks.removeCategory(fullCats, "c1", 4206);
+assert.equal(dropped.status, "ok");
+assert.equal(dropped.cleared, 1);
+assert.equal(Thanks.currentRound(dropped.data).items[0].categoryId, "");
+assert.equal(dropped.data.categories.some((cat) => cat.id === "c1"), false);
+
+const orderedByField = Thanks.normalize({
+  categories: [{ id: "c1", name: "가정" }],
+  rounds: [{ n: 1, items: [
+    { id: "b", text: "둘째", date: "2027-01-02", source: "direct", order: 2, categoryId: "c1" },
+    { id: "a", text: "첫째", date: "2027-01-02", source: "direct", order: 1, categoryId: "gone" }
+  ] }],
+  current: 1
+});
+assert.deepEqual(orderedByField.rounds[0].items.map((item) => item.text), ["첫째", "둘째"]);
+assert.equal(orderedByField.rounds[0].items[0].categoryId, "");
+assert.equal(orderedByField.rounds[0].items[1].categoryId, "c1");
+
 const newerLocal = Thanks.pick(
   { rounds: [{ n: 1, items: [{ id: "r1", text: "클라우드", date: "2027-01-01", source: "direct" }] }], current: 1 },
   10,
@@ -178,6 +265,16 @@ assert.match(html, /hundredThanksSavedAt/);
 assert.match(html, /HundredThanks\.addItem/);
 assert.match(html, /bindImeSafeEnter\(addInput, addDirect\)/);
 assert.match(html, /keepFocusOnPress\(addBtn\)/);
+assert.match(html, /HundredThanks\.moveItemTo/);
+assert.match(html, /data-ht-up/);
+assert.match(html, /id="htCatManager"/);
+assert.match(html, /id="htNewCat"/);
+assert.match(html, /id="htPickCat"/);
+assert.match(html, /htEsc\(cat\.name\)/);
+assert.match(html, /bookletText\(item && item\.category\)/);
+assert.match(html, /htCatNewName/);
+assert.match(html, /bindImeSafeEnter\(catAddInput, addCategory\)/);
+assert.match(html, /keepFocusOnPress\(catAddBtn\)/);
 assert.match(html, /capturePanelDrafts\(/);
 assert.match(html, /HundredThanks\.writeLocal/);
 assert.match(html, /HundredThanks\.pick/);
@@ -185,7 +282,8 @@ assert.match(html, /id="hundredThanksSection"|hundredThanksSection/);
 assert.match(html, /ebk_incHundredThanks/);
 assert.match(html, /function hundredThanksEntryHTML/);
 assert.match(html, /bookletText\(item && item\.text\)/);
-assert.match(sw, /deungbul-cache-v37/);
+assert.match(sw, /deungbul-cache-v38/);
+assert.doesNotMatch(sw, /deungbul-cache-v37/);
 assert.doesNotMatch(sw, /deungbul-cache-v36/);
 assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v35/);
@@ -544,6 +642,123 @@ try {
   })()`);
   assert.equal(htIme.midHas, false);
   assert.equal(htIme.texts.filter((text) => text === "저녁 노을").length, 1);
+
+  await evaluate(`(() => {
+    const input = document.getElementById("htNewItem");
+    const cat = document.getElementById("htNewCat");
+    input.value = "가족 식사";
+    cat.value = "c1";
+    document.getElementById("htAddItem").click();
+    return true;
+  })()`);
+  await evaluate(`(() => {
+    const input = document.getElementById("htNewItem");
+    const cat = document.getElementById("htNewCat");
+    input.value = "아침 운동";
+    cat.value = "c2";
+    document.getElementById("htAddItem").click();
+    return true;
+  })()`);
+
+  const beforeMove = await evaluate(`[...document.querySelectorAll(".ht-text")].map((el) => el.textContent)`);
+  const familyIdx = beforeMove.indexOf("가족 식사");
+  assert.ok(familyIdx > 0);
+  await evaluate(`document.querySelectorAll("[data-ht-up]")[${familyIdx}].click()`);
+  const afterMove = await evaluate(`({
+    texts: [...document.querySelectorAll(".ht-text")].map((el) => el.textContent),
+    nums: [...document.querySelectorAll(".ht-num")].map((el) => el.textContent),
+    chips: [...document.querySelectorAll(".ht-chip")].map((el) => el.textContent)
+  })`);
+  assert.equal(afterMove.texts[familyIdx - 1], "가족 식사");
+  assert.deepEqual(afterMove.nums, afterMove.nums.map((_, i) => String(i + 1)));
+  assert.equal(afterMove.chips.includes("가정"), true);
+
+  await evaluate(`document.getElementById("htCatManageBtn").click()`);
+  const manager = await evaluate(`(() => {
+    const box = document.getElementById("htCatManager");
+    return {
+      open: !!box,
+      names: box ? [...box.querySelectorAll(".ht-cat-name")].map((el) => el.textContent) : [],
+      html: box ? box.innerHTML : ""
+    };
+  })()`);
+  assert.equal(manager.open, true);
+  assert.equal(manager.names[0], "가정");
+  assert.equal(manager.names.length, 10);
+  await delay(4300);
+  await evaluate(`(() => {
+    const toast = document.getElementById("toast");
+    if (toast) toast.style.display = "none";
+    const el = document.getElementById("htCatManageBtn") || document.getElementById("htCatManager");
+    if (el) {
+      const top = el.getBoundingClientRect().top + window.scrollY - 72;
+      window.scrollTo(0, Math.max(0, top));
+    }
+    return true;
+  })()`);
+  await delay(150);
+  await saveShot(send, "hundred-thanks-category-manager.png");
+
+  await evaluate(`document.querySelector("[data-ht-cat-edit='c1']").click()`);
+  await evaluate(`(() => {
+    const input = document.getElementById("htCatRename");
+    input.value = "우리 가정";
+    document.querySelector("[data-ht-cat-save='c1']").click();
+    return true;
+  })()`);
+  const renamedUi = await evaluate(`HundredThanks.normalize(state.hundredThanks).categories[0].name`);
+  assert.equal(renamedUi, "우리 가정");
+
+  await evaluate(`document.getElementById("htCatManageBtn").click()`);
+  await evaluate(`document.querySelector("[data-ht-filter='c2']").click()`);
+  const filtered = await evaluate(`({
+    texts: [...document.querySelectorAll(".ht-text")].map((el) => el.textContent),
+    nums: [...document.querySelectorAll(".ht-num")].map((el) => el.textContent),
+    active: document.querySelector("[data-ht-filter].active") ? document.querySelector("[data-ht-filter].active").textContent : ""
+  })`);
+  assert.deepEqual(filtered.texts, ["아침 운동"]);
+  assert.match(filtered.active, /건강/);
+  await evaluate(`document.querySelector("[data-ht-filter='all']").click()`);
+  await evaluate(`(() => {
+    const input = document.getElementById("htNewItem");
+    const cat = document.getElementById("htNewCat");
+    input.value = "아이와 산책";
+    cat.value = "c1";
+    document.getElementById("htAddItem").click();
+    return true;
+  })()`);
+  await evaluate(`document.querySelector("[data-ht-filter='c1']").click()`);
+  const familyBefore = await evaluate(`[...document.querySelectorAll(".ht-text")].map((el) => el.textContent)`);
+  assert.deepEqual(familyBefore, ["가족 식사", "아이와 산책"]);
+  await evaluate(`document.querySelectorAll("[data-ht-up]")[1].click()`);
+  const familyAfter = await evaluate(`[...document.querySelectorAll(".ht-text")].map((el) => el.textContent)`);
+  assert.deepEqual(familyAfter, ["아이와 산책", "가족 식사"]);
+  await evaluate(`document.querySelector("[data-ht-filter='c1']").click()`);
+  await delay(4300);
+  await evaluate(`(() => {
+    const toast = document.getElementById("toast");
+    if (toast) toast.style.display = "none";
+    const el = document.getElementById("htCatFilters") || document.getElementById("hundredThanksSection");
+    if (!el) return false;
+    const top = el.getBoundingClientRect().top + window.scrollY - 72;
+    window.scrollTo(0, Math.max(0, top));
+    return true;
+  })()`);
+  await delay(150);
+  await saveShot(send, "hundred-thanks-reordered-filter.png");
+
+  const bookletCat = await evaluate(`(() => {
+    const items = HundredThanks.bookletItems(state.hundredThanks);
+    return items.map((item) => hundredThanksEntryHTML(item)).join("");
+  })()`);
+  assert.match(bookletCat, /감사의 영역/);
+  assert.match(bookletCat, /우리 가정/);
+  assert.equal(bookletCat.includes("<b>가정</b>"), false);
+
+  const storedOrder = await evaluate(`HundredThanks.currentRound(state.hundredThanks).items.map((item) => item.text)`);
+  assert.equal(storedOrder[storedOrder.indexOf("가족 식사")] , "가족 식사");
+  const localOrder = await evaluate(`HundredThanks.readLocal(localStorage, null).hundredThanks.rounds[0].items.map((item) => item.text)`);
+  assert.deepEqual(localOrder, storedOrder);
 
   const noisy = errors.filter((line) => !/firebase|Failed to load resource|net::ERR_/i.test(line));
   assert.deepEqual(noisy, [], "console errors:\n" + noisy.join("\n"));
