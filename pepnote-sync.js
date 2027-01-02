@@ -1656,13 +1656,32 @@
       const box = btn.parentNode;
       const input = box ? box.querySelector("[data-pep-add-input]") : null;
       const submit = function () {
-        writePepDolist(dateStr, { type: "add", title: input ? input.value : "" }).catch(function () {});
+        const live = box ? box.querySelector("[data-pep-add-input]") : input;
+        writePepDolist(dateStr, { type: "add", title: live ? live.value : "" }).catch(function () {});
       };
+      btn.addEventListener("pointerdown", function (ev) { ev.preventDefault(); });
+      btn.addEventListener("mousedown", function (ev) { ev.preventDefault(); });
       btn.addEventListener("click", submit);
       if (input && !input.dataset.pepBound) {
         input.dataset.pepBound = "1";
+        let composing = false;
+        let enterWhileComposing = false;
+        input.addEventListener("compositionstart", function () { composing = true; });
+        input.addEventListener("compositionend", function () {
+          composing = false;
+          if (!enterWhileComposing) return;
+          enterWhileComposing = false;
+          submit();
+        });
         input.addEventListener("keydown", function (ev) {
-          if (ev.key === "Enter") { ev.preventDefault(); submit(); }
+          if (ev.key !== "Enter") return;
+          ev.preventDefault();
+          if (composing || ev.isComposing || ev.keyCode === 229) {
+            enterWhileComposing = true;
+            return;
+          }
+          if (enterWhileComposing) return;
+          submit();
         });
       }
     });

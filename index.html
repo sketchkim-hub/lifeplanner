@@ -1733,6 +1733,8 @@ function hydrateYearlyGoalsLocal(){
   const uid = currentUser ? currentUser.uid : YearlyGoals.GUEST_ID;
   try{
     const local = YearlyGoals.readLocal(localStorage, uid);
+    // 방금 적은 목표가 아직 이 기기 저장보다 새것이면 덮어쓰지 않는다.
+    if((Number(state.yearlyGoalsSavedAt)||0) > (Number(local.yearlyGoalsSavedAt)||0)) return;
     state.yearlyGoals = local.yearlyGoals;
     state.yearlyGoalsSavedAt = local.yearlyGoalsSavedAt;
   }catch(e){}
@@ -1769,6 +1771,7 @@ function hydrateHundredThanksLocal(){
   const uid = currentUser ? currentUser.uid : HundredThanks.GUEST_ID;
   try{
     const local = HundredThanks.readLocal(localStorage, uid);
+    if((Number(state.hundredThanksSavedAt)||0) > (Number(local.hundredThanksSavedAt)||0)) return;
     state.hundredThanks = local.hundredThanks;
     state.hundredThanksSavedAt = local.hundredThanksSavedAt;
   }catch(e){}
@@ -2382,6 +2385,96 @@ function goalYearKey(){
 function saveYearlyGoals(){
   persist("yearlyGoals");
 }
+function isImeKeyEvent(e){
+  return !!(e && (e.isComposing || e.keyCode===229));
+}
+function keepFocusOnPress(btn){
+  if(!btn) return;
+  const keep = (e)=> e.preventDefault();
+  btn.addEventListener("pointerdown", keep);
+  btn.addEventListener("mousedown", keep);
+}
+function bindImeSafeEnter(input, addFn){
+  if(!input || typeof addFn!=="function") return;
+  let composing = false;
+  let enterWhileComposing = false;
+  input.addEventListener("compositionstart", ()=>{ composing = true; });
+  input.addEventListener("compositionend", ()=>{
+    composing = false;
+    if(!enterWhileComposing) return;
+    enterWhileComposing = false;
+    if(input !== document.getElementById(input.id)) return;
+    addFn();
+  });
+  input.addEventListener("keydown",(e)=>{
+    if(e.key!=="Enter") return;
+    e.preventDefault();
+    if(composing || isImeKeyEvent(e)){
+      enterWhileComposing = true;
+      return;
+    }
+    if(enterWhileComposing) return;
+    addFn();
+  });
+}
+function liveFieldValue(id, fallback){
+  const el = document.getElementById(id);
+  if(el && typeof el.value==="string") return el.value;
+  return fallback==null ? "" : String(fallback);
+}
+const PANEL_DRAFT_IDS = ["ygMotto","ygNewItem","ygEditInput","htNewItem","htEditInput"];
+function shownHundredRound(){
+  const activeRound = document.querySelector("[data-ht-round].active");
+  if(activeRound) return Number(activeRound.getAttribute("data-ht-round")) || 0;
+  if(typeof HundredThanks!=="undefined"){
+    const pack = HundredThanks.normalize(state.hundredThanks);
+    return ui.htRound || pack.current;
+  }
+  return ui.htRound || 0;
+}
+function capturePanelDrafts(){
+  const active = document.activeElement;
+  const yearLabel = document.getElementById("ygYearLabel");
+  const shownYear = yearLabel ? Number(String(yearLabel.textContent||"").replace("년","")) : ui.goalYear;
+  const drafts = {
+    tab: ui.tab,
+    goalYear: shownYear || ui.goalYear,
+    htRound: shownHundredRound(),
+    values: {},
+    focusId: "",
+    selStart: 0,
+    selEnd: 0
+  };
+  PANEL_DRAFT_IDS.forEach(id=>{
+    const el = document.getElementById(id);
+    if(!el) return;
+    drafts.values[id] = el.value;
+    if(active===el){
+      drafts.focusId = id;
+      try{ drafts.selStart = el.selectionStart; drafts.selEnd = el.selectionEnd; }catch(err){}
+    }
+  });
+  return drafts;
+}
+function restorePanelDrafts(drafts){
+  if(!drafts) return;
+  const sameHome = drafts.tab==="home" && ui.tab==="home" && Number(drafts.goalYear)===Number(ui.goalYear);
+  const sameHundred = drafts.tab==="prayer" && ui.tab==="prayer" && Number(drafts.htRound||0)===Number(shownHundredRound()||0);
+  PANEL_DRAFT_IDS.forEach(id=>{
+    if(!Object.prototype.hasOwnProperty.call(drafts.values, id)) return;
+    if((id==="ygMotto" || id==="ygNewItem" || id==="ygEditInput") && !sameHome) return;
+    if((id==="htNewItem" || id==="htEditInput") && !sameHundred) return;
+    const el = document.getElementById(id);
+    if(el) el.value = drafts.values[id];
+  });
+  if(!drafts.focusId) return;
+  if((drafts.focusId==="ygMotto" || drafts.focusId==="ygNewItem" || drafts.focusId==="ygEditInput") && !sameHome) return;
+  if((drafts.focusId==="htNewItem" || drafts.focusId==="htEditInput") && !sameHundred) return;
+  const focusEl = document.getElementById(drafts.focusId);
+  if(!focusEl) return;
+  focusEl.focus();
+  try{ focusEl.setSelectionRange(drafts.selStart, drafts.selEnd); }catch(err){}
+}
 function commitYearlyMotto(){
   if(typeof YearlyGoals==="undefined") return;
   const ta = document.getElementById("ygMotto");
@@ -2389,6 +2482,7 @@ function commitYearlyMotto(){
   const year = goalYearKey();
   const prev = YearlyGoals.entryFor(state.yearlyGoals, year).motto;
   if(ta.value.trim() === prev) return;
+  // 저장만 하고 카드를 다시 그리지 않는다. blur 직후 추가 버튼 탭이 사라지지 않게 하기 위함.
   state.yearlyGoals = YearlyGoals.applyMotto(state.yearlyGoals, year, ta.value, Date.now());
   saveYearlyGoals();
 }
@@ -2474,9 +2568,16 @@ function bindYearlyGoals(){
   if(motto) motto.addEventListener("blur", ()=> commitYearlyMotto());
   const addBtn = document.getElementById("ygAddItem");
   const addInput = document.getElementById("ygNewItem");
+  let ygAddDraft = "";
+  let ygAddLock = false;
+  const stashYgAdd = ()=>{
+    ygAddDraft = liveFieldValue("ygNewItem", addInput ? addInput.value : "");
+  };
   const addGoal = ()=>{
-    if(!addInput) return;
-    const text = addInput.value;
+    if(ygAddLock) return;
+    const liveText = liveFieldValue("ygNewItem", "");
+    const text = liveText.trim() ? liveText : (ygAddDraft || (addInput ? addInput.value : ""));
+    ygAddDraft = "";
     if(!YearlyGoals.progress(state.yearlyGoals, year).total && !text.trim()){
       showToast("목표를 입력해 주세요.");
       return;
@@ -2486,18 +2587,25 @@ function bindYearlyGoals(){
       showToast("한 해에 목표는 40개까지 적을 수 있어요.");
       return;
     }
+    ygAddLock = true;
     commitYearlyMotto();
     state.yearlyGoals = YearlyGoals.addItem(state.yearlyGoals, year, text, Date.now());
     saveYearlyGoals();
     ui.ygEditId = null;
+    const live = document.getElementById("ygNewItem");
+    if(live) live.value = "";
     renderAll();
     const again = document.getElementById("ygNewItem");
     if(again) again.focus();
+    setTimeout(()=>{ ygAddLock = false; }, 0);
   };
-  if(addBtn) addBtn.addEventListener("click", addGoal);
-  if(addInput) addInput.addEventListener("keydown",(e)=>{
-    if(e.key==="Enter"){ e.preventDefault(); addGoal(); }
-  });
+  if(addBtn){
+    keepFocusOnPress(addBtn);
+    addBtn.addEventListener("pointerdown", stashYgAdd);
+    addBtn.addEventListener("mousedown", stashYgAdd);
+    addBtn.addEventListener("click", addGoal);
+  }
+  bindImeSafeEnter(addInput, addGoal);
   document.querySelectorAll("[data-yg-toggle]").forEach(btn=>{
     btn.addEventListener("click",()=>{
       commitYearlyMotto();
@@ -6943,9 +7051,16 @@ function bindHundredThanks(){
   }));
   const addBtn = document.getElementById("htAddItem");
   const addInput = document.getElementById("htNewItem");
+  let htAddDraft = "";
+  let htAddLock = false;
+  const stashHtAdd = ()=>{
+    htAddDraft = liveFieldValue("htNewItem", addInput ? addInput.value : "");
+  };
   const addDirect = ()=>{
-    if(!addInput) return;
-    const text = addInput.value;
+    if(htAddLock) return;
+    const liveText = liveFieldValue("htNewItem", "");
+    const text = liveText.trim() ? liveText : (htAddDraft || (addInput ? addInput.value : ""));
+    htAddDraft = "";
     if(!HundredThanks.cleanText(text)){ showToast("감사한 일을 입력해 주세요."); return; }
     if(HundredThanks.findDuplicate(state.hundredThanks, text)){
       toastHundredThanks("이미 100감사에 있어요");
@@ -6955,15 +7070,24 @@ function bindHundredThanks(){
     const result = HundredThanks.addItem(state.hundredThanks, { text, source:"direct", date:dstr(TODAY) }, Date.now());
     if(result.status==="duplicate"){ toastHundredThanks("이미 100감사에 있어요"); return; }
     if(result.status!=="ok"){ showToast("100감사에 담지 못했어요."); return; }
+    htAddLock = true;
     state.hundredThanks = result.data;
     saveHundredThanks();
+    const live = document.getElementById("htNewItem");
+    if(live) live.value = "";
     const prog = HundredThanks.progress(state.hundredThanks);
     if(prog.complete) toastHundredThanks("이번 회차 100감사를 다 채웠어요.");
     else toastHundredThanks("100감사에 담았어요.");
     renderAll();
+    setTimeout(()=>{ htAddLock = false; }, 0);
   };
-  if(addBtn) addBtn.addEventListener("click", addDirect);
-  if(addInput) addInput.addEventListener("keydown",(e)=>{ if(e.key==="Enter"){ e.preventDefault(); addDirect(); } });
+  if(addBtn){
+    keepFocusOnPress(addBtn);
+    addBtn.addEventListener("pointerdown", stashHtAdd);
+    addBtn.addEventListener("mousedown", stashHtAdd);
+    addBtn.addEventListener("click", addDirect);
+  }
+  bindImeSafeEnter(addInput, addDirect);
   document.querySelectorAll("[data-ht-edit]").forEach(b=>b.addEventListener("click",()=>{
     ui.htEditId = b.dataset.htEdit;
     renderAll();
@@ -8175,6 +8299,7 @@ function openPepnoteFromCalendar(){
    렌더 오케스트레이션
    ========================================================= */
 function renderAll(){
+  const drafts = capturePanelDrafts();
   hydrateJournalLocal();
   renderTabbar();
   document.getElementById("todayPill").textContent = fmtDateKor(dstr(TODAY));
@@ -8215,6 +8340,7 @@ function renderAll(){
     case "shop": bindShop(); break;
     case "pepnote": bindPepnote(); break;
   }
+  restorePanelDrafts(drafts);
 }
 
 document.getElementById("modalBackdrop").addEventListener("click",(e)=>{

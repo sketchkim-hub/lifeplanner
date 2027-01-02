@@ -59,7 +59,8 @@ assert.match(html, /id="bibleNote"/);
 assert.match(html, /id="ttsBtn"/);
 assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다\./);
 
-assert.match(sw, /deungbul-cache-v35/);
+assert.match(sw, /deungbul-cache-v36/);
+assert.doesNotMatch(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v34/);
 assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);

@@ -176,14 +176,18 @@ assert.match(html, /htEsc\(item\.text\)/);
 assert.match(html, /hundredThanks/);
 assert.match(html, /hundredThanksSavedAt/);
 assert.match(html, /HundredThanks\.addItem/);
+assert.match(html, /bindImeSafeEnter\(addInput, addDirect\)/);
+assert.match(html, /keepFocusOnPress\(addBtn\)/);
+assert.match(html, /capturePanelDrafts\(/);
 assert.match(html, /HundredThanks\.writeLocal/);
 assert.match(html, /HundredThanks\.pick/);
 assert.match(html, /id="hundredThanksSection"|hundredThanksSection/);
 assert.match(html, /ebk_incHundredThanks/);
 assert.match(html, /function hundredThanksEntryHTML/);
 assert.match(html, /bookletText\(item && item\.text\)/);
-assert.match(sw, /deungbul-cache-v35/);
+assert.match(sw, /deungbul-cache-v36/);
 assert.doesNotMatch(sw, /deungbul-cache-v33/);
+assert.doesNotMatch(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v34/);
 assert.match(sw, /\.\/hundred-thanks\.js/);
 assert.doesNotMatch(html, /innerHTML\s*=\s*[^;\n]*hundredThanks\[/);
@@ -506,6 +510,39 @@ try {
   assert.match(bookletHtml, /1회차 1/);
   assert.doesNotMatch(bookletHtml, /\n\n\n/);
   assert.equal(bookletHtml.includes("<script>alert(1)</script>"), false);
+
+  const htDraft = await evaluate(`(() => {
+    const input = document.getElementById("htNewItem");
+    input.value = "다시 그려도 남는 감사";
+    input.focus();
+    renderAll();
+    return {
+      input: document.getElementById("htNewItem").value,
+      focused: document.activeElement && document.activeElement.id
+    };
+  })()`);
+  assert.equal(htDraft.input, "다시 그려도 남는 감사");
+  assert.equal(htDraft.focused, "htNewItem");
+  await evaluate(`document.getElementById("htAddItem").click()`);
+  await delay(20);
+  const htAfter = await evaluate(`[...document.querySelectorAll(".ht-text")].map((el) => el.textContent)`);
+  assert.equal(htAfter.includes("다시 그려도 남는 감사"), true);
+
+  const htIme = await evaluate(`(() => {
+    const input = document.getElementById("htNewItem");
+    input.focus();
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "저녁 노을";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true, keyCode: 229 }));
+    const mid = [...document.querySelectorAll(".ht-text")].map((el) => el.textContent);
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "저녁 노을" }));
+    return {
+      midHas: mid.includes("저녁 노을"),
+      texts: [...document.querySelectorAll(".ht-text")].map((el) => el.textContent)
+    };
+  })()`);
+  assert.equal(htIme.midHas, false);
+  assert.equal(htIme.texts.filter((text) => text === "저녁 노을").length, 1);
 
   const noisy = errors.filter((line) => !/firebase|Failed to load resource|net::ERR_/i.test(line));
   assert.deepEqual(noisy, [], "console errors:\n" + noisy.join("\n"));
