@@ -1,9 +1,10 @@
 /* 100감사.
-   Firestore users/{uid}.hundredThanks { rounds, current } 와 hundredThanksSavedAt.
+   Firestore users/{uid}.hundredThanks { rounds, current, categories } 와 hundredThanksSavedAt.
    브라우저 스크립트와 Node 테스트가 같은 함수를 씁니다.
    1년 목표와 같이, 더 나중에 저장된 묶음을 통째로 씁니다.
    로그인 전이거나 클라우드 저장이 실패해도 localStorage 에 남습니다.
    본문 문구는 저장만 하고, 화면에 넣을 때는 호출하는 쪽에서 이스케이프합니다.
+   예전 기록에는 카테고리·순서 칸이 없어도 되고, 읽을 때 기본값으로 채웁니다.
 */
 (function (root, factory) {
   const api = factory();
@@ -17,8 +18,13 @@
   const ROUND_SIZE = 100;
   const MAX_ITEM = 300;
   const MAX_ROUNDS = 40;
+  const MAX_CATEGORIES = 10;
+  const MAX_CATEGORY = 20;
   const SOURCES = { direct: true, prayer: true, gratitude: true };
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const DEFAULT_CATEGORY_NAMES = [
+    "가정", "건강", "신앙", "교회", "일·사업", "관계", "자연", "물질·공급", "배움", "기타"
+  ];
 
   function finiteNumber(n) {
     const x = Number(n);
@@ -46,8 +52,19 @@
     return body.length > MAX_ITEM ? body.slice(0, MAX_ITEM) : body;
   }
 
+  function cleanCategoryName(name) {
+    if (typeof name !== "string") return "";
+    const body = name.replace(/\r\n/g, "\n").replace(/\s+/g, " ").trim();
+    if (!body) return "";
+    return body.length > MAX_CATEGORY ? body.slice(0, MAX_CATEGORY) : body;
+  }
+
   function dupKey(text) {
     return cleanText(text).toLowerCase();
+  }
+
+  function categoryKey(name) {
+    return cleanCategoryName(name).toLowerCase();
   }
 
   function cleanDate(date) {
@@ -89,13 +106,65 @@
     return out;
   }
 
-  function normalizeItem(raw) {
+  function defaultCategories() {
+    return DEFAULT_CATEGORY_NAMES.map((name, i) => ({
+      id: "c" + (i + 1),
+      name: name
+    }));
+  }
+
+  function normalizeCategory(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const id = cleanId(raw.id);
+    const name = cleanCategoryName(raw.name);
+    if (!id || !name) return null;
+    return { id: id, name: name };
+  }
+
+  function normalizeCategories(raw, missingMeansDefault) {
+    if (!Array.isArray(raw)) return missingMeansDefault ? defaultCategories() : [];
+    const out = [];
+    const seenId = {};
+    const seenName = {};
+    raw.forEach((row) => {
+      if (out.length >= MAX_CATEGORIES) return;
+      const cat = normalizeCategory(row);
+      if (!cat || seenId[cat.id]) return;
+      const key = categoryKey(cat.name);
+      if (seenName[key]) return;
+      seenId[cat.id] = true;
+      seenName[key] = true;
+      out.push(cat);
+    });
+    return out;
+  }
+
+  function categoryById(categories, id) {
+    const want = cleanId(id);
+    if (!want) return null;
+    return (categories || []).find((cat) => cat.id === want) || null;
+  }
+
+  function categoryName(data, id) {
+    const pack = data && Array.isArray(data.categories) ? data : normalize(data);
+    const cat = categoryById(pack.categories, id);
+    return cat ? cat.name : "";
+  }
+
+  function cleanCategoryId(id, categories) {
+    const want = cleanId(id);
+    if (!want) return "";
+    return categoryById(categories, want) ? want : "";
+  }
+
+  function normalizeItem(raw, categories) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const id = cleanId(raw.id);
     const text = cleanText(raw.text);
     if (!id || !text) return null;
     const source = cleanSource(raw.source);
     const sourceId = source === "direct" ? "" : cleanId(raw.sourceId);
+    const orderRaw = Number(raw.order);
     return {
       id: id,
       text: text,
@@ -103,18 +172,27 @@
       addedAt: finiteNumber(raw.addedAt),
       source: source,
       sourceId: sourceId,
-      sourceTitle: typeof raw.sourceTitle === "string" ? cleanText(raw.sourceTitle).slice(0, 80) : ""
+      sourceTitle: typeof raw.sourceTitle === "string" ? cleanText(raw.sourceTitle).slice(0, 80) : "",
+      categoryId: cleanCategoryId(raw.categoryId, categories),
+      order: Number.isInteger(orderRaw) && orderRaw > 0 ? orderRaw : 0
     };
   }
 
-  function normalizeItems(raw) {
+  function stampOrder(items) {
+    items.forEach((item, i) => {
+      item.order = i + 1;
+    });
+    return items;
+  }
+
+  function normalizeItems(raw, categories) {
     const out = [];
     const seenId = {};
     const seenText = {};
     if (!Array.isArray(raw)) return out;
     raw.forEach((row) => {
       if (out.length >= ROUND_SIZE) return;
-      const item = normalizeItem(row);
+      const item = normalizeItem(row, categories);
       if (!item || seenId[item.id]) return;
       const key = dupKey(item.text);
       if (seenText[key]) return;
@@ -122,7 +200,11 @@
       seenText[key] = true;
       out.push(item);
     });
-    return out;
+    const numbered = out.filter((item) => item.order > 0);
+    if (numbered.length === out.length && out.length > 1) {
+      out.sort((a, b) => a.order - b.order || a.addedAt - b.addedAt);
+    }
+    return stampOrder(out);
   }
 
   function emptyRound(n, nowMs) {
@@ -137,11 +219,11 @@
     };
   }
 
-  function normalizeRound(raw, fallbackN) {
+  function normalizeRound(raw, fallbackN, categories) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const nRaw = Number(raw.n);
     const n = Number.isInteger(nRaw) && nRaw > 0 ? nRaw : fallbackN;
-    const items = normalizeItems(raw.items);
+    const items = normalizeItems(raw.items, categories);
     const completedAt = items.length >= ROUND_SIZE ? (finiteNumber(raw.completedAt) || finiteNumber(raw.updatedAt)) : 0;
     return {
       id: cleanId(raw.id) || ("r" + n),
@@ -153,17 +235,18 @@
   }
 
   function emptyData() {
-    return { rounds: [emptyRound(1, 0)], current: 1 };
+    return { rounds: [emptyRound(1, 0)], current: 1, categories: defaultCategories() };
   }
 
   function normalize(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return emptyData();
+    const categories = normalizeCategories(raw.categories, !Object.prototype.hasOwnProperty.call(raw, "categories"));
     const rounds = [];
     const seenN = {};
     const src = Array.isArray(raw.rounds) ? raw.rounds : [];
     src.forEach((row, i) => {
       if (rounds.length >= MAX_ROUNDS) return;
-      const round = normalizeRound(row, i + 1);
+      const round = normalizeRound(row, i + 1, categories);
       if (!round || seenN[round.n]) return;
       seenN[round.n] = true;
       rounds.push(round);
@@ -173,7 +256,7 @@
     let current = Number(raw.current);
     if (!Number.isInteger(current) || current < 1) current = rounds[rounds.length - 1].n;
     if (!rounds.some((r) => r.n === current)) current = rounds[rounds.length - 1].n;
-    return { rounds: rounds, current: current };
+    return { rounds: rounds, current: current, categories: categories };
   }
 
   function clone(data) {
@@ -214,7 +297,7 @@
   function writeRound(data, round, nowMs) {
     const pack = clone(data);
     const idx = pack.rounds.findIndex((r) => r.n === round.n);
-    const next = normalizeRound(round, round.n);
+    const next = normalizeRound(round, round.n, pack.categories);
     next.updatedAt = finiteNumber(nowMs) || Date.now();
     if (next.items.length >= ROUND_SIZE && !next.completedAt) next.completedAt = next.updatedAt;
     if (next.items.length < ROUND_SIZE) next.completedAt = 0;
@@ -239,10 +322,13 @@
       addedAt: now,
       source: raw && raw.source,
       sourceId: raw && raw.sourceId,
-      sourceTitle: raw && raw.sourceTitle
-    });
+      sourceTitle: raw && raw.sourceTitle,
+      categoryId: raw && raw.categoryId,
+      order: round.items.length + 1
+    }, pack.categories);
     if (!item) return { data: pack, status: "empty", item: null };
     round.items.push(item);
+    stampOrder(round.items);
     return { data: writeRound(pack, round, now), status: "ok", item: item };
   }
 
@@ -262,7 +348,7 @@
     return { data: pack, added: added, duplicates: duplicates, overflow: overflow };
   }
 
-  function updateItem(data, itemId, text, nowMs) {
+  function updateItem(data, itemId, text, nowMs, extra) {
     const pack = clone(data);
     const round = currentRound(pack);
     const id = cleanId(itemId);
@@ -273,7 +359,11 @@
     if (idx < 0) return { data: pack, status: "missing" };
     const other = round.items.find((item) => item.id !== id && dupKey(item.text) === dupKey(body));
     if (other) return { data: pack, status: "duplicate" };
-    round.items[idx] = Object.assign({}, round.items[idx], { text: body });
+    const next = Object.assign({}, round.items[idx], { text: body });
+    if (extra && Object.prototype.hasOwnProperty.call(extra, "categoryId")) {
+      next.categoryId = cleanCategoryId(extra.categoryId, pack.categories);
+    }
+    round.items[idx] = next;
     return { data: writeRound(pack, round, nowMs), status: "ok" };
   }
 
@@ -283,8 +373,100 @@
     const id = cleanId(itemId);
     const nextItems = round.items.filter((item) => item.id !== id);
     if (nextItems.length === round.items.length) return pack;
-    round.items = nextItems;
+    round.items = stampOrder(nextItems);
     return writeRound(pack, round, nowMs);
+  }
+
+  function moveItemTo(data, itemId, toIndex, nowMs) {
+    const pack = clone(data);
+    const round = currentRound(pack);
+    const id = cleanId(itemId);
+    const dest = Number(toIndex);
+    if (!id || !Number.isInteger(dest)) return { data: pack, status: "missing" };
+    const idx = round.items.findIndex((item) => item.id === id);
+    if (idx < 0) return { data: pack, status: "missing" };
+    if (dest < 0 || dest >= round.items.length) return { data: pack, status: "edge" };
+    if (dest === idx) return { data: pack, status: "ok" };
+    const item = round.items.splice(idx, 1)[0];
+    round.items.splice(dest, 0, item);
+    stampOrder(round.items);
+    return { data: writeRound(pack, round, nowMs), status: "ok" };
+  }
+
+  function moveItem(data, itemId, delta, nowMs) {
+    const pack = clone(data);
+    const round = currentRound(pack);
+    const id = cleanId(itemId);
+    const step = Number(delta);
+    if (!id || (step !== -1 && step !== 1)) return { data: pack, status: "missing" };
+    const idx = round.items.findIndex((item) => item.id === id);
+    if (idx < 0) return { data: pack, status: "missing" };
+    return moveItemTo(pack, id, idx + step, nowMs);
+  }
+
+  function addCategory(data, name, nowMs) {
+    const pack = clone(data);
+    const body = cleanCategoryName(name);
+    if (!body) return { data: pack, status: "empty", category: null };
+    if (pack.categories.length >= MAX_CATEGORIES) return { data: pack, status: "limit", category: null };
+    if (pack.categories.some((cat) => categoryKey(cat.name) === categoryKey(body))) {
+      return { data: pack, status: "duplicate", category: null };
+    }
+    const now = finiteNumber(nowMs) || Date.now();
+    const category = { id: makeId("c", now), name: body };
+    pack.categories.push(category);
+    return { data: pack, status: "ok", category: category };
+  }
+
+  function renameCategory(data, categoryId, name, nowMs) {
+    const pack = clone(data);
+    const id = cleanId(categoryId);
+    const body = cleanCategoryName(name);
+    if (!id) return { data: pack, status: "missing" };
+    if (!body) return { data: pack, status: "empty" };
+    const idx = pack.categories.findIndex((cat) => cat.id === id);
+    if (idx < 0) return { data: pack, status: "missing" };
+    if (pack.categories.some((cat) => cat.id !== id && categoryKey(cat.name) === categoryKey(body))) {
+      return { data: pack, status: "duplicate" };
+    }
+    pack.categories[idx] = { id: id, name: body };
+    return { data: pack, status: "ok" };
+  }
+
+  function removeCategory(data, categoryId, nowMs) {
+    const pack = clone(data);
+    const id = cleanId(categoryId);
+    if (!id) return { data: pack, status: "missing", cleared: 0 };
+    const next = pack.categories.filter((cat) => cat.id !== id);
+    if (next.length === pack.categories.length) return { data: pack, status: "missing", cleared: 0 };
+    let cleared = 0;
+    pack.categories = next;
+    pack.rounds.forEach((round) => {
+      round.items.forEach((item) => {
+        if (item.categoryId === id) {
+          item.categoryId = "";
+          cleared += 1;
+        }
+      });
+    });
+    return { data: pack, status: "ok", cleared: cleared };
+  }
+
+  function categoryCounts(data, n) {
+    const pack = normalize(data);
+    const round = n ? roundByN(pack, n) : currentRound(pack);
+    const counts = { all: round.items.length, none: 0 };
+    pack.categories.forEach((cat) => {
+      counts[cat.id] = 0;
+    });
+    round.items.forEach((item) => {
+      if (item.categoryId && Object.prototype.hasOwnProperty.call(counts, item.categoryId)) {
+        counts[item.categoryId] += 1;
+      } else {
+        counts.none += 1;
+      }
+    });
+    return counts;
   }
 
   function startNextRound(data, nowMs) {
@@ -316,7 +498,9 @@
           number: i + 1,
           text: item.text,
           date: item.date,
-          source: item.source
+          source: item.source,
+          categoryId: item.categoryId,
+          category: categoryName(pack, item.categoryId)
         });
       });
     });
@@ -326,7 +510,7 @@
   function sameItem(a, b) {
     return a && b && a.id === b.id && a.text === b.text && a.date === b.date
       && a.addedAt === b.addedAt && a.source === b.source && a.sourceId === b.sourceId
-      && a.sourceTitle === b.sourceTitle;
+      && a.sourceTitle === b.sourceTitle && a.categoryId === b.categoryId && a.order === b.order;
   }
 
   function sameRound(a, b) {
@@ -335,16 +519,27 @@
     return a.items.every((item, i) => sameItem(item, b.items[i]));
   }
 
+  function sameCategories(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((cat, i) => cat && b[i] && cat.id === b[i].id && cat.name === b[i].name);
+  }
+
   function sameData(a, b) {
     const left = normalize(a);
     const right = normalize(b);
     if (left.current !== right.current || left.rounds.length !== right.rounds.length) return false;
+    if (!sameCategories(left.categories, right.categories)) return false;
     return left.rounds.every((round, i) => sameRound(round, right.rounds[i]));
+  }
+
+  function categoriesAreDefault(categories) {
+    return sameCategories(categories, defaultCategories());
   }
 
   function isEmpty(data) {
     const pack = normalize(data);
-    return pack.rounds.length === 1 && pack.rounds[0].items.length === 0 && pack.current === 1;
+    return pack.rounds.length === 1 && pack.rounds[0].items.length === 0 && pack.current === 1
+      && categoriesAreDefault(pack.categories);
   }
 
   function pick(remoteData, remoteAt, localData, localAt, nowMs) {
@@ -438,10 +633,17 @@
     ROUND_SIZE,
     MAX_ITEM,
     MAX_ROUNDS,
+    MAX_CATEGORIES,
+    MAX_CATEGORY,
+    DEFAULT_CATEGORY_NAMES,
     cleanText,
+    cleanCategoryName,
     splitLines,
     sourceLabel,
     todayStamp,
+    defaultCategories,
+    categoryName,
+    categoryCounts,
     normalize,
     emptyData,
     currentRound,
@@ -452,6 +654,11 @@
     addItems,
     updateItem,
     removeItem,
+    moveItem,
+    moveItemTo,
+    addCategory,
+    renameCategory,
+    removeCategory,
     startNextRound,
     bookletItems,
     pick,
