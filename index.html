@@ -690,6 +690,33 @@ input,textarea,select{font-family:inherit;}
 .prayer-body{font-size:13.5px;color:var(--ink);line-height:1.7;margin-top:8px;white-space:pre-wrap;}
 .prayer-text{font-family:'Noto Serif KR',serif;font-size:13.5px;color:var(--navy-soft);line-height:1.85;margin-top:10px;padding:12px 15px;background:var(--paper-deep);border-radius:8px;white-space:pre-wrap;border-left:3px solid var(--gold-soft);}
 .prayer-answer{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);font-size:13px;color:var(--sage);white-space:pre-wrap;line-height:1.7;}
+.ht-card{margin-bottom:16px;}
+.ht-progress{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 8px;font-size:12.5px;font-weight:700;color:var(--sage);}
+.ht-progress span{color:var(--ink-soft);font-weight:600;}
+.ht-rounds{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px;}
+.ht-list{list-style:none;margin:0;padding:0;}
+.ht-item{display:flex;align-items:flex-start;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);}
+.ht-item:last-child{border-bottom:none;}
+.ht-num{flex:none;width:28px;font-weight:700;color:var(--gold);font-size:13px;padding-top:3px;text-align:right;}
+.ht-body{flex:1;min-width:0;}
+.ht-text{color:var(--ink);font-size:14.5px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap;}
+.ht-meta{margin-top:4px;font-size:11.5px;color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;}
+.ht-link{border:none;background:none;padding:0;color:var(--gold);font-size:11.5px;font-weight:700;cursor:pointer;}
+.ht-actions{display:flex;gap:6px;flex:none;}
+.ht-add{display:flex;gap:6px;margin-top:12px;}
+.ht-add input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:16px;background:var(--input);color:var(--ink);}
+.ht-add input:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
+.ht-done{margin:12px 0 0;padding:12px 14px;border-radius:10px;background:rgba(91,107,79,0.1);color:var(--sage);font-size:13.5px;line-height:1.6;}
+.ht-pick{display:flex;flex-direction:column;gap:8px;margin:8px 0 14px;}
+.ht-pick label{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.5;color:var(--ink);font-weight:400;}
+.ht-pick input{margin-top:3px;}
+.ht-send-row{margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;}
+@media(max-width:820px){
+  .ht-add{flex-wrap:wrap;}
+  .ht-add .btn{flex:1 1 auto;}
+  .ht-item{flex-wrap:wrap;}
+  .ht-actions{width:100%;justify-content:flex-end;}
+}
 
 /* ---------- 날짜별 목록: 이번 달은 펼침, 지난 달은 월별로 접기 ---------- */
 .date-group{margin-bottom:10px;}
@@ -1236,7 +1263,9 @@ body.pv-open{overflow:hidden;}
 .toast.toast-action{
   display:flex;align-items:center;gap:10px;pointer-events:auto;border-radius:16px;
   max-width:min(520px, calc(100% - 24px));
+  width:max-content;
 }
+.toast.toast-action span{line-height:1.45;}
 .toast-action-btn{
   border:1px solid rgba(255,255,255,0.35);background:transparent;color:inherit;
   border-radius:999px;padding:6px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;
@@ -1344,6 +1373,7 @@ body.pv-open{overflow:hidden;}
 <script src="calendar-holidays.js"></script>
 <script src="calendar-memo.js"></script>
 <script src="yearly-goals.js"></script>
+<script src="hundred-thanks.js"></script>
 <script src="pepnote-sync.js"></script>
 <script src="pepnote-panel.js"></script>
 <script src="memo-select.js"></script>
@@ -1518,6 +1548,8 @@ function defaultState(){
   dayMemosSavedAt: 0,
   yearlyGoals: {},
   yearlyGoalsSavedAt: 0,
+  hundredThanks: (typeof HundredThanks!=="undefined") ? HundredThanks.emptyData() : {rounds:[{id:"r1", n:1, items:[], completedAt:0, updatedAt:0}], current:1},
+  hundredThanksSavedAt: 0,
   bibleLastRead: null
   };
 }
@@ -1533,7 +1565,7 @@ function defaultUi(){
     sixty:{mode:"all", groups:[], from:1, to:60},
     oneEighty:{mode:"all", groups:[], from:1, to:180}
   },
-  listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", bibleBook:"디모데전서", bibleLastChapter:0, editingCardId:null, testBulkMode:false, quoteTheme:"all",
+  listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", prayerPane:"notes", htRound:0, htEditId:null, bibleBook:"디모데전서", bibleLastChapter:0, editingCardId:null, testBulkMode:false, quoteTheme:"all",
   openGroups:{}, openEntries:{}
   };
 }
@@ -1547,6 +1579,7 @@ let dataLoaded = false;
 let pendingMarkSync = { highlights:false, reading:false };
 let pendingMemoSync = false;
 let pendingYearlyGoalsSync = false;
+let pendingHundredThanksSync = false;
 let pendingLastReadSync = false;
 
 async function loadAllFromFirestore(){
@@ -1564,6 +1597,7 @@ async function loadAllFromFirestore(){
       const marks = adoptMarks(d);
       const memos = adoptMemos(d);
       const goals = adoptYearlyGoals(d);
+      const thanks = adoptHundredThanks(d);
       const lastRead = adoptLastRead(d);
       state = {
         readingProgress: marks.reading,
@@ -1584,17 +1618,21 @@ async function loadAllFromFirestore(){
         dayMemosSavedAt: memos.savedAt,
         yearlyGoals: goals.goals,
         yearlyGoalsSavedAt: goals.savedAt,
+        hundredThanks: thanks.data,
+        hundredThanksSavedAt: thanks.savedAt,
         bibleLastRead: lastRead.pack
       };
       pendingMarkSync = { highlights: marks.uploadHighlights, reading: marks.uploadReading };
       pendingMemoSync = memos.upload;
       pendingYearlyGoalsSync = goals.upload;
+      pendingHundredThanksSync = thanks.upload;
       pendingLastReadSync = lastRead.upload;
     } else {
       // 최초 로그인: 이 기기에만 있던 형광펜·읽음·날짜 메모가 있으면 함께 올리고, 나머지 필드는 비워 둡니다.
       const marks = adoptMarks({});
       const memos = adoptMemos({});
       const goals = adoptYearlyGoals({});
+      const thanks = adoptHundredThanks({});
       const lastRead = adoptLastRead({});
       state = defaultState();
       state.readingProgress = marks.reading;
@@ -1605,6 +1643,8 @@ async function loadAllFromFirestore(){
       state.dayMemosSavedAt = memos.savedAt;
       state.yearlyGoals = goals.goals;
       state.yearlyGoalsSavedAt = goals.savedAt;
+      state.hundredThanks = thanks.data;
+      state.hundredThanksSavedAt = thanks.savedAt;
       state.bibleLastRead = lastRead.pack;
       await db.collection("users").doc(uid).set({
         email: currentUser.email, createdAt: firebase.firestore.FieldValue.serverTimestamp(), ...state
@@ -1612,6 +1652,7 @@ async function loadAllFromFirestore(){
       pendingMarkSync = { highlights:false, reading:false };
       pendingMemoSync = false;
       pendingYearlyGoalsSync = false;
+      pendingHundredThanksSync = false;
       pendingLastReadSync = false;
       if(!currentUser || currentUser.uid !== uid) return false;
     }
@@ -1619,6 +1660,7 @@ async function loadAllFromFirestore(){
     cacheMarksLocal();
     cacheMemosLocal();
     cacheYearlyGoalsLocal();
+    cacheHundredThanksLocal();
     cacheLastReadLocal();
     cacheJournalLocal();
     applyBibleLastRead();
@@ -1627,6 +1669,7 @@ async function loadAllFromFirestore(){
     state = defaultState();
     pendingMemoSync = false;
     pendingYearlyGoalsSync = false;
+    pendingHundredThanksSync = false;
     pendingLastReadSync = false;
     return false;
   }
@@ -1704,6 +1747,45 @@ function adoptYearlyGoals(remote){
   try{ local = YearlyGoals.readLocal(localStorage, currentUser.uid); }catch(e){}
   const picked = YearlyGoals.pick(doc.yearlyGoals, doc.yearlyGoalsSavedAt, local.yearlyGoals, local.yearlyGoalsSavedAt);
   return { goals: picked.map, savedAt: picked.savedAt, upload: picked.upload };
+}
+function cacheHundredThanksLocal(){
+  if(typeof HundredThanks==="undefined") return;
+  const uid = currentUser ? currentUser.uid : HundredThanks.GUEST_ID;
+  try{
+    HundredThanks.writeLocal(localStorage, uid, {
+      hundredThanks: state.hundredThanks,
+      hundredThanksSavedAt: state.hundredThanksSavedAt
+    });
+  }catch(e){}
+}
+function flushHundredThanksSync(){
+  if(!currentUser || !dataLoaded || !pendingHundredThanksSync) return;
+  pendingHundredThanksSync = false;
+  persist("hundredThanks");
+}
+function hydrateHundredThanksLocal(){
+  if(typeof HundredThanks==="undefined") return;
+  if(currentUser && dataLoaded) return;
+  const uid = currentUser ? currentUser.uid : HundredThanks.GUEST_ID;
+  try{
+    const local = HundredThanks.readLocal(localStorage, uid);
+    state.hundredThanks = local.hundredThanks;
+    state.hundredThanksSavedAt = local.hundredThanksSavedAt;
+  }catch(e){}
+}
+function adoptHundredThanks(remote){
+  const doc = remote && typeof remote==="object" ? remote : {};
+  if(typeof HundredThanks==="undefined" || !currentUser){
+    const data = (typeof HundredThanks!=="undefined") ? HundredThanks.normalize(doc.hundredThanks) : (doc.hundredThanks || {rounds:[], current:1});
+    return { data, savedAt: Number(doc.hundredThanksSavedAt) || 0, upload: false };
+  }
+  let local = HundredThanks.emptyPack();
+  try{ local = HundredThanks.readLocal(localStorage, currentUser.uid); }catch(e){}
+  const picked = HundredThanks.pick(doc.hundredThanks, doc.hundredThanksSavedAt, local.hundredThanks, local.hundredThanksSavedAt);
+  return { data: picked.data, savedAt: picked.savedAt, upload: picked.upload };
+}
+function saveHundredThanks(){
+  persist("hundredThanks");
 }
 function adoptMemos(remote){
   const doc = remote && typeof remote==="object" ? remote : {};
@@ -1809,13 +1891,16 @@ function hydrateJournalLocal(){
 }
 async function persist(prop){
   if(prop==="journal") cacheJournalLocal();
-  if(prop==="dayMemos" || prop==="yearlyGoals" || prop==="bibleLastRead"){
+  if(prop==="dayMemos" || prop==="yearlyGoals" || prop==="hundredThanks" || prop==="bibleLastRead"){
     if(prop==="dayMemos"){
       state.dayMemosSavedAt = Date.now();
       cacheMemosLocal();
     } else if(prop==="yearlyGoals") {
       state.yearlyGoalsSavedAt = Date.now();
       cacheYearlyGoalsLocal();
+    } else if(prop==="hundredThanks") {
+      state.hundredThanksSavedAt = Date.now();
+      cacheHundredThanksLocal();
     } else {
       cacheLastReadLocal();
     }
@@ -1834,6 +1919,7 @@ async function persist(prop){
     let patch;
     if(prop==="dayMemos" && typeof CalendarMemo!=="undefined") patch = CalendarMemo.userPatch(prop, state);
     else if(prop==="yearlyGoals" && typeof YearlyGoals!=="undefined") patch = YearlyGoals.userPatch(prop, state);
+    else if(prop==="hundredThanks" && typeof HundredThanks!=="undefined") patch = HundredThanks.userPatch(prop, state);
     else if(prop==="bibleLastRead" && typeof BibleLastRead!=="undefined") patch = BibleLastRead.userPatch(prop, state);
     else if(typeof BibleMarks!=="undefined") patch = BibleMarks.userPatch(prop, state);
     else patch = {[prop]: state[prop]};
@@ -1844,6 +1930,8 @@ async function persist(prop){
       ? "메모는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
       : prop==="yearlyGoals"
       ? "1년 목표는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
+      : prop==="hundredThanks"
+      ? "100감사는 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
       : prop==="bibleLastRead"
       ? "최근 읽은 장은 이 기기에 저장했어요. 클라우드 저장은 잠시 후 다시 시도해 주세요."
       : "저장에 실패했어요. 잠시 후 다시 시도해 주세요.");
@@ -1886,12 +1974,15 @@ async function importDataFromFile(file){
       dayMemosSavedAt: now,
       yearlyGoals: (typeof YearlyGoals!=="undefined") ? YearlyGoals.normalize(d.yearlyGoals) : (d.yearlyGoals || {}),
       yearlyGoalsSavedAt: now,
+      hundredThanks: (typeof HundredThanks!=="undefined") ? HundredThanks.normalize(d.hundredThanks) : (d.hundredThanks || {rounds:[], current:1}),
+      hundredThanksSavedAt: now,
       bibleLastRead: (typeof BibleLastRead!=="undefined") ? BibleLastRead.normalize(d.bibleLastRead, bibleCatalog()) : (d.bibleLastRead || null)
     };
     await db.collection("users").doc(currentUser.uid).update(state);
     cacheMarksLocal();
     cacheMemosLocal();
     cacheYearlyGoalsLocal();
+    cacheHundredThanksLocal();
     cacheLastReadLocal();
     applyBibleLastRead();
     migrateReadingProgressIfNeeded();
@@ -1910,11 +2001,13 @@ async function resetAllData(){
     cleared.bibleHighlightsSavedAt = now;
     cleared.dayMemosSavedAt = now;
     cleared.yearlyGoalsSavedAt = now;
+    cleared.hundredThanksSavedAt = now;
     await db.collection("users").doc(currentUser.uid).update(cleared);
     state = cleared;
     cacheMarksLocal();
     cacheMemosLocal();
     cacheYearlyGoalsLocal();
+    cacheHundredThanksLocal();
     cacheLastReadLocal();
     applyBibleLastRead();
     if(typeof PepnoteSync!=="undefined") PepnoteSync.onSaved();
@@ -6537,26 +6630,38 @@ function renderPrayerCard(p, compact){
     ${p.status==="answered" && p.answer?`<div class="prayer-answer" data-memo-text>🌾 응답: ${escapeHtml(p.answer)}${p.answeredDate?` (${fmtDateKor(p.answeredDate)})`:""}</div>`:""}
     ${p.thanks?`<div class="prayer-answer" data-memo-text style="color:var(--gold);">🙏 감사: ${escapeHtml(p.thanks)}</div>`:""}`;
   const plain = [p.request, p.prayerText, p.status==="answered"?p.answer:"", p.thanks].filter(Boolean).join("\n");
+  const thanksBtn = (p.thanks && String(p.thanks).trim())
+    ? `<button class="btn sage small" data-ht-from-prayer="${escapeAttr(p.id)}">100감사로 보내기</button>`
+    : "";
   return `
-  <div class="prayer-item">
+  <div class="prayer-item" id="prayer-${escapeAttr(p.id)}">
     <div class="prayer-top">
       <div class="prayer-title">🙏 ${escapeHtml(p.title||"제목 없음")} ${statusBadge}</div>
       <div class="prayer-meta">${p.date?fmtDateKor(p.date):"날짜 미정"}</div>
     </div>
     ${clampWrap(compact, "pr_"+p.id, bodyHtml, plain)}
-    <div style="margin-top:10px;display:flex;gap:6px;">
+    <div class="ht-send-row">
       <button class="btn ghost small" data-predit="${p.id}">편집</button>
       <button class="btn danger small" data-predel="${p.id}">삭제</button>
+      ${thanksBtn}
     </div>
   </div>`;
 }
 function renderPrayer(){
+  hydrateHundredThanksLocal();
+  const pane = ui.prayerPane==="hundred" ? "hundred" : "notes";
   const filtered = state.prayers.filter(p=> ui.prayerFilter==="all" ? true : p.status===ui.prayerFilter);
   const sorted = [...filtered].sort((a,b)=> (b.date||"").localeCompare(a.date||""));
   const praying = state.prayers.filter(p=>p.status!=="answered").length;
   const answered = state.prayers.filter(p=>p.status==="answered").length;
   const gratitudes = [...state.gratitudes].sort((a,b)=> (b.date||"").localeCompare(a.date||""));
+  const htCount = (typeof HundredThanks!=="undefined") ? HundredThanks.progress(state.hundredThanks).count : 0;
   return `
+  <div class="memtabs" id="prayerPaneTabs">
+    <button class="memtab ${pane==="notes"?"active":""}" data-prayer-pane="notes">🙏 기도 · 감사</button>
+    <button class="memtab ${pane==="hundred"?"active":""}" data-prayer-pane="hundred">💯 100감사 ${htCount}/100</button>
+  </div>
+  ${pane==="hundred" ? renderHundredThanks() : `
   <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
     <div>
       <div class="section-title" style="margin-bottom:2px;">🌾 감사 목록</div>
@@ -6582,19 +6687,92 @@ function renderPrayer(){
   </div>
   <div id="prayerList">
     ${renderDatedList("prayer", sorted, renderPrayerCard, `<div class="empty">아직 기록된 기도제목이 없어요. 오늘의 기도부터 적어보세요.</div>`)}
-  </div>`;
+  </div>`}`;
 }
 function renderGratitudeCard(g, compact){
+  const sendBtn = (g.content && String(g.content).trim())
+    ? `<button class="btn sage small" data-ht-from-gratitude="${escapeAttr(g.id)}">100감사로 보내기</button>`
+    : "";
   return `
-  <div class="prayer-item">
+  <div class="prayer-item" id="gratitude-${escapeAttr(g.id)}">
     <div class="prayer-top">
       <div class="prayer-title">🌾 ${g.date?fmtDateKor(g.date):"날짜 미정"}</div>
     </div>
     ${clampWrap(compact, "gr_"+g.id, `<div class="prayer-body" data-memo-text>${escapeHtml(g.content||"")}</div>`, g.content)}
-    <div style="margin-top:10px;display:flex;gap:6px;">
+    <div class="ht-send-row">
       <button class="btn ghost small" data-gredit="${g.id}">편집</button>
       <button class="btn danger small" data-grdel="${g.id}">삭제</button>
+      ${sendBtn}
     </div>
+  </div>`;
+}
+function htEsc(value){
+  return escapeHtml(String(value==null?"":value));
+}
+function renderHundredThanks(){
+  if(typeof HundredThanks==="undefined"){
+    return `<div class="empty">100감사를 불러오지 못했어요.</div>`;
+  }
+  const pack = HundredThanks.normalize(state.hundredThanks);
+  const viewN = ui.htRound || pack.current;
+  const round = HundredThanks.roundByN(pack, viewN);
+  const viewingCurrent = round.n === pack.current;
+  const prog = HundredThanks.progress(pack, round.n);
+  const roundsHtml = pack.rounds.map(r=>{
+    const done = r.items.length>=HundredThanks.ROUND_SIZE;
+    const label = done ? `${r.n}회차 완료` : `${r.n}회차`;
+    return `<button type="button" class="memtab ${r.n===round.n?"active":""}" data-ht-round="${r.n}">${htEsc(label)}</button>`;
+  }).join("");
+  const itemsHtml = round.items.length ? `<ol class="ht-list">${round.items.map((item, i)=>{
+    const editing = viewingCurrent && ui.htEditId===item.id;
+    const dateLabel = item.date ? fmtDateKor(item.date) : "";
+    const src = HundredThanks.sourceLabel(item.source);
+    const link = item.source==="prayer" && item.sourceId
+      ? `<button type="button" class="ht-link" data-ht-goto-prayer="${escapeAttr(item.sourceId)}">기도제목 보기</button>`
+      : (item.source==="gratitude" && item.sourceId
+        ? `<button type="button" class="ht-link" data-ht-goto-gratitude="${escapeAttr(item.sourceId)}">감사 목록 보기</button>`
+        : "");
+    const body = editing
+      ? `<input class="yg-edit" id="htEditInput" maxlength="300" value="${escapeAttr(item.text)}" aria-label="100감사 내용 수정">`
+      : `<div class="ht-text" data-memo-text>${htEsc(item.text)}</div>`;
+    const actions = viewingCurrent ? `<div class="ht-actions">
+        ${editing
+          ? `<button type="button" class="btn gold small" data-ht-save="${escapeAttr(item.id)}">저장</button>
+             <button type="button" class="btn ghost small" id="htEditCancel">취소</button>`
+          : `<button type="button" class="btn ghost small" data-ht-edit="${escapeAttr(item.id)}">편집</button>
+             <button type="button" class="btn danger small" data-ht-del="${escapeAttr(item.id)}">삭제</button>`}
+      </div>` : "";
+    return `<li class="ht-item" id="ht-item-${escapeAttr(item.id)}">
+      <div class="ht-num">${i+1}</div>
+      <div class="ht-body">
+        ${body}
+        <div class="ht-meta">${dateLabel?`<span>${htEsc(dateLabel)}</span>`:""}<span>${htEsc(src)}</span>${item.sourceTitle && item.sourceTitle!==src?`<span>${htEsc(item.sourceTitle)}</span>`:""}${link}</div>
+      </div>
+      ${actions}
+    </li>`;
+  }).join("")}</ol>` : `<div class="empty">아직 적은 감사가 없어요. 아래에 감사한 일을 적거나, 기도 제목·감사 목록에서 보내 보세요.</div>`;
+  const doneHtml = prog.complete
+    ? `<div class="ht-done">이번 ${round.n}회차 100감사를 다 채웠어요. 지금까지 적어 온 감사를 천천히 돌아보셔도 좋아요.${viewingCurrent?` 이어서 새 회차를 시작할 수 있어요.`:""}</div>
+       ${viewingCurrent?`<button type="button" class="btn gold" id="htNextRound" style="margin-top:12px;">다음 회차 시작하기</button>`:""}`
+    : "";
+  const addHtml = viewingCurrent && !prog.complete ? `
+    <div class="ht-add">
+      <input type="text" id="htNewItem" maxlength="300" placeholder="감사한 일을 적어 주세요" enterkeyhint="done" autocomplete="off">
+      <button type="button" class="btn gold" id="htAddItem">추가</button>
+    </div>` : "";
+  return `
+  <div class="card ht-card" id="hundredThanksSection">
+    <div class="section-title" style="margin-bottom:2px;">💯 100감사</div>
+    <p class="section-desc">감사한 일을 하나씩 적어 100가지를 채워 보세요. 기도 제목의 감사나 감사 목록에서도 보낼 수 있어요.</p>
+    <div class="ht-rounds">${roundsHtml}</div>
+    <div class="ht-progress" id="htProgress">
+      <b>${prog.count} / 100</b>
+      <span>${round.n}회차${prog.complete?" · 완료":""}</span>
+    </div>
+    <div class="progress-bar-bg"><div class="progress-bar-fill" id="htProgressFill" style="width:${prog.percent}%"></div></div>
+    ${doneHtml}
+    ${itemsHtml}
+    ${addHtml}
   </div>`;
 }
 function openGratitudeModal(id){
@@ -6626,18 +6804,216 @@ function openGratitudeModal(id){
 }
 function bindPrayer(){
   bindDatedLists();
-  document.getElementById("newPrayerBtn").addEventListener("click",()=>openPrayerModal());
+  document.querySelectorAll("[data-prayer-pane]").forEach(b=>b.addEventListener("click",()=>{
+    ui.prayerPane = b.dataset.prayerPane;
+    ui.htEditId = null;
+    renderAll();
+  }));
+  const newPrayerBtn = document.getElementById("newPrayerBtn");
+  if(newPrayerBtn) newPrayerBtn.addEventListener("click",()=>openPrayerModal());
   document.querySelectorAll("[data-pf]").forEach(b=>b.addEventListener("click",()=>{ ui.prayerFilter=b.dataset.pf; renderAll(); }));
   document.querySelectorAll("[data-predit]").forEach(b=>b.addEventListener("click",()=>openPrayerModal(b.dataset.predit)));
   document.querySelectorAll("[data-predel]").forEach(b=>b.addEventListener("click",()=>{
     state.prayers = state.prayers.filter(p=>p.id!==b.dataset.predel);
     persist("prayers"); renderAll();
   }));
-  document.getElementById("newGratitudeBtn").addEventListener("click",()=>openGratitudeModal());
+  const newGratitudeBtn = document.getElementById("newGratitudeBtn");
+  if(newGratitudeBtn) newGratitudeBtn.addEventListener("click",()=>openGratitudeModal());
   document.querySelectorAll("[data-gredit]").forEach(b=>b.addEventListener("click",()=>openGratitudeModal(b.dataset.gredit)));
   document.querySelectorAll("[data-grdel]").forEach(b=>b.addEventListener("click",()=>{
     state.gratitudes = state.gratitudes.filter(g=>g.id!==b.dataset.grdel);
     persist("gratitudes"); renderAll();
+  }));
+  document.querySelectorAll("[data-ht-from-prayer]").forEach(b=>b.addEventListener("click",()=>sendPrayerThanksToHundred(b.dataset.htFromPrayer)));
+  document.querySelectorAll("[data-ht-from-gratitude]").forEach(b=>b.addEventListener("click",()=>sendGratitudeToHundred(b.dataset.htFromGratitude)));
+  bindHundredThanks();
+}
+function jumpToHundredThanks(){
+  ui.tab = "prayer";
+  ui.prayerPane = "hundred";
+  ui.htRound = 0;
+  ui.htEditId = null;
+  renderAll();
+  const el = document.getElementById("hundredThanksSection");
+  if(el) el.scrollIntoView({behavior:"smooth", block:"start"});
+}
+function toastHundredThanks(msg){
+  showToast(msg, { label:"100감사에서 보기", onClick: jumpToHundredThanks });
+}
+function ensureHundredThanksRoom(needed){
+  if(typeof HundredThanks==="undefined") return false;
+  const prog = HundredThanks.progress(state.hundredThanks);
+  if(prog.count + needed <= HundredThanks.ROUND_SIZE) return true;
+  if(prog.complete){
+    if(!confirm("이번 회차 100감사를 다 채웠어요. 다음 회차를 시작할까요?")) return false;
+    const next = HundredThanks.startNextRound(state.hundredThanks, Date.now());
+    if(next.status!=="ok"){ showToast("다음 회차를 시작하지 못했어요."); return false; }
+    state.hundredThanks = next.data;
+    saveHundredThanks();
+    return true;
+  }
+  showToast(`이번 회차에 ${HundredThanks.ROUND_SIZE - prog.count}칸이 남았어요. 먼저 남은 칸을 채우거나 항목을 정리해 주세요.`);
+  return false;
+}
+function commitHundredThanksAdd(rawList){
+  if(typeof HundredThanks==="undefined") return { added:0, duplicates:0 };
+  const rows = Array.isArray(rawList) ? rawList : [];
+  if(!rows.length){ showToast("보낼 감사 내용을 골라 주세요."); return { added:0, duplicates:0 }; }
+  const pending = [];
+  let duplicates = 0;
+  rows.forEach(row=>{
+    if(HundredThanks.findDuplicate(state.hundredThanks, row.text)) duplicates += 1;
+    else pending.push(row);
+  });
+  if(!pending.length){
+    toastHundredThanks("이미 100감사에 있어요");
+    return { added:0, duplicates };
+  }
+  const prog = HundredThanks.progress(state.hundredThanks);
+  if(prog.complete){
+    if(!ensureHundredThanksRoom(pending.length)) return { added:0, duplicates };
+  }
+  const result = HundredThanks.addItems(state.hundredThanks, pending, Date.now());
+  state.hundredThanks = result.data;
+  let addedCount = result.added.length;
+  if(result.overflow.length){
+    saveHundredThanks();
+    if(confirm("이번 회차 100감사를 다 채웠어요. 남은 항목을 다음 회차에 넣을까요?")){
+      const next = HundredThanks.startNextRound(state.hundredThanks, Date.now());
+      if(next.status==="ok"){
+        state.hundredThanks = next.data;
+        const more = HundredThanks.addItems(state.hundredThanks, result.overflow, Date.now());
+        state.hundredThanks = more.data;
+        addedCount += more.added.length;
+      }
+    }
+  }
+  saveHundredThanks();
+  if(!addedCount){
+    toastHundredThanks(duplicates ? "이미 100감사에 있어요" : "100감사에 담지 못했어요.");
+    return { added:0, duplicates };
+  }
+  toastHundredThanks(addedCount>1 ? `100감사에 ${addedCount}가지를 담았어요.` : "100감사에 담았어요.");
+  return { added: addedCount, duplicates: duplicates + result.duplicates.length };
+}
+function openHundredThanksPickSheet(title, lines, meta){
+  const checks = lines.map((line, i)=>`
+    <label><input type="checkbox" class="ht-line-check" value="${i}" checked> <span>${htEsc(line)}</span></label>`).join("");
+  document.getElementById("modalBody").innerHTML = `
+    <div class="modal-head"><h3>${htEsc(title)}</h3><button class="close-x" id="modalClose">✕</button></div>
+    <p class="section-desc">보낼 줄을 골라 주세요. 기본은 모두 선택되어 있어요.</p>
+    <div class="ht-pick" id="htPickSheet">${checks}</div>
+    <button class="btn sage" id="htPickSend">100감사로 보내기</button>`;
+  openModal();
+  document.getElementById("modalClose").addEventListener("click", requestCloseModal);
+  document.getElementById("htPickSend").addEventListener("click",()=>{
+    const picked = [...document.querySelectorAll(".ht-line-check:checked")].map(el=> lines[Number(el.value)]).filter(Boolean);
+    closeModal();
+    commitHundredThanksAdd(picked.map(text=> Object.assign({ text }, meta)));
+    renderAll();
+  });
+}
+function sendLinesToHundred(text, meta, sheetTitle){
+  if(typeof HundredThanks==="undefined"){ showToast("100감사를 불러오지 못했어요."); return; }
+  const lines = HundredThanks.splitLines(text);
+  if(!lines.length){ showToast("보낼 감사 내용이 없어요."); return; }
+  if(lines.length===1){
+    commitHundredThanksAdd([Object.assign({ text: lines[0] }, meta)]);
+    renderAll();
+    return;
+  }
+  openHundredThanksPickSheet(sheetTitle || "100감사로 보내기", lines, meta);
+}
+function sendPrayerThanksToHundred(id){
+  const p = state.prayers.find(x=>x.id===id);
+  if(!p || !String(p.thanks||"").trim()){ showToast("보낼 감사 제목이 없어요."); return; }
+  sendLinesToHundred(p.thanks, { source:"prayer", sourceId:p.id, sourceTitle:p.title||"", date:p.date||dstr(TODAY) }, "기도 감사 제목 보내기");
+}
+function sendGratitudeToHundred(id){
+  const g = state.gratitudes.find(x=>x.id===id);
+  if(!g || !String(g.content||"").trim()){ showToast("보낼 감사 내용이 없어요."); return; }
+  sendLinesToHundred(g.content, { source:"gratitude", sourceId:g.id, sourceTitle:"", date:g.date||dstr(TODAY) }, "감사 목록 보내기");
+}
+function bindHundredThanks(){
+  if(typeof HundredThanks==="undefined") return;
+  document.querySelectorAll("[data-ht-round]").forEach(b=>b.addEventListener("click",()=>{
+    ui.htRound = Number(b.dataset.htRound) || 0;
+    ui.htEditId = null;
+    renderAll();
+  }));
+  const addBtn = document.getElementById("htAddItem");
+  const addInput = document.getElementById("htNewItem");
+  const addDirect = ()=>{
+    if(!addInput) return;
+    const text = addInput.value;
+    if(!HundredThanks.cleanText(text)){ showToast("감사한 일을 입력해 주세요."); return; }
+    if(HundredThanks.findDuplicate(state.hundredThanks, text)){
+      toastHundredThanks("이미 100감사에 있어요");
+      return;
+    }
+    if(!ensureHundredThanksRoom(1)) return;
+    const result = HundredThanks.addItem(state.hundredThanks, { text, source:"direct", date:dstr(TODAY) }, Date.now());
+    if(result.status==="duplicate"){ toastHundredThanks("이미 100감사에 있어요"); return; }
+    if(result.status!=="ok"){ showToast("100감사에 담지 못했어요."); return; }
+    state.hundredThanks = result.data;
+    saveHundredThanks();
+    const prog = HundredThanks.progress(state.hundredThanks);
+    if(prog.complete) toastHundredThanks("이번 회차 100감사를 다 채웠어요.");
+    else toastHundredThanks("100감사에 담았어요.");
+    renderAll();
+  };
+  if(addBtn) addBtn.addEventListener("click", addDirect);
+  if(addInput) addInput.addEventListener("keydown",(e)=>{ if(e.key==="Enter"){ e.preventDefault(); addDirect(); } });
+  document.querySelectorAll("[data-ht-edit]").forEach(b=>b.addEventListener("click",()=>{
+    ui.htEditId = b.dataset.htEdit;
+    renderAll();
+    const input = document.getElementById("htEditInput");
+    if(input){ input.focus(); input.select(); }
+  }));
+  const cancel = document.getElementById("htEditCancel");
+  if(cancel) cancel.addEventListener("click",()=>{ ui.htEditId = null; renderAll(); });
+  document.querySelectorAll("[data-ht-save]").forEach(b=>b.addEventListener("click",()=>{
+    const input = document.getElementById("htEditInput");
+    const result = HundredThanks.updateItem(state.hundredThanks, b.dataset.htSave, input?input.value:"", Date.now());
+    if(result.status==="empty"){ showToast("감사한 일을 입력해 주세요."); return; }
+    if(result.status==="duplicate"){ toastHundredThanks("이미 100감사에 있어요"); return; }
+    if(result.status!=="ok"){ showToast("수정하지 못했어요."); return; }
+    state.hundredThanks = result.data;
+    ui.htEditId = null;
+    saveHundredThanks();
+    renderAll();
+  }));
+  document.querySelectorAll("[data-ht-del]").forEach(b=>b.addEventListener("click",()=>{
+    if(!confirm("이 감사를 100감사에서 지울까요?")) return;
+    state.hundredThanks = HundredThanks.removeItem(state.hundredThanks, b.dataset.htDel, Date.now());
+    ui.htEditId = null;
+    saveHundredThanks();
+    renderAll();
+  }));
+  const nextBtn = document.getElementById("htNextRound");
+  if(nextBtn) nextBtn.addEventListener("click",()=>{
+    const next = HundredThanks.startNextRound(state.hundredThanks, Date.now());
+    if(next.status!=="ok"){ showToast("다음 회차를 시작하지 못했어요."); return; }
+    state.hundredThanks = next.data;
+    ui.htRound = 0;
+    saveHundredThanks();
+    showToast(`${next.n}회차를 시작했어요.`);
+    renderAll();
+  });
+  document.querySelectorAll("[data-ht-goto-prayer]").forEach(b=>b.addEventListener("click",()=>{
+    ui.prayerPane = "notes";
+    ui.prayerFilter = "all";
+    renderAll();
+    const el = document.getElementById("prayer-"+b.dataset.htGotoPrayer);
+    if(el) el.scrollIntoView({behavior:"smooth", block:"center"});
+    else showToast("연결된 기도제목을 찾지 못했어요.");
+  }));
+  document.querySelectorAll("[data-ht-goto-gratitude]").forEach(b=>b.addEventListener("click",()=>{
+    ui.prayerPane = "notes";
+    renderAll();
+    const el = document.getElementById("gratitude-"+b.dataset.htGotoGratitude);
+    if(el) el.scrollIntoView({behavior:"smooth", block:"center"});
+    else showToast("연결된 감사 목록을 찾지 못했어요.");
   }));
 }
 function openPrayerModal(id){
@@ -6849,7 +7225,10 @@ function getBookletEntries(opts){
   const gratitudes = state.gratitudes
     .filter(g=> bookletHasText(g.content) && g.date && inRangeDate(g.date,opts))
     .sort((a,b)=> (a.date||"").localeCompare(b.date||""));
-  return { journal, fellowship, prayers, gratitudes };
+  const hundredThanks = (typeof HundredThanks!=="undefined")
+    ? HundredThanks.bookletItems(state.hundredThanks, (date)=> inRangeDate(date, opts)).filter(item=> bookletHasText(item.text))
+    : [];
+  return { journal, fellowship, prayers, gratitudes, hundredThanks };
 }
 let ebkCoverPhotoData = null; // 표지 사진은 용량 문제로 클라우드에 저장하지 않고 세션 동안만 유지돼요
 function collectBookletOptions(){
@@ -6865,6 +7244,7 @@ function collectBookletOptions(){
     incFel: document.getElementById("ebk_incFel").checked,
     incPrayer: document.getElementById("ebk_incPrayer").checked,
     incGratitude: document.getElementById("ebk_incGratitude").checked,
+    incHundredThanks: document.getElementById("ebk_incHundredThanks").checked,
     range: rangeEl.value,
     start: document.getElementById("ebk_start").value,
     end: document.getElementById("ebk_end").value
@@ -6872,21 +7252,22 @@ function collectBookletOptions(){
 }
 function updateEbookPreview(){
   const opts = collectBookletOptions();
-  const {journal, fellowship, prayers, gratitudes} = getBookletEntries(opts);
+  const {journal, fellowship, prayers, gratitudes, hundredThanks} = getBookletEntries(opts);
   const jn = opts.incJournal ? journal.length : 0;
   const fn = opts.incFel ? fellowship.length : 0;
   const pn = opts.incPrayer ? prayers.length : 0;
   const gn = opts.incGratitude ? gratitudes.length : 0;
+  const hn = opts.incHundredThanks ? hundredThanks.length : 0;
   const el = document.getElementById("ebk_preview");
-  el.innerHTML = (jn+fn+pn+gn)>0
-    ? `선택한 조건에 <b>묵상노트 ${jn}건</b>, <b>기도노트 ${pn}건</b>, <b>감사 목록 ${gn}건</b>, <b>교제 기록 ${fn}건</b>이 포함돼요. (표지·구분면 포함 총 ${jn+fn+pn+gn+2+(jn?1:0)+(fn?1:0)+(pn?1:0)+(gn?1:0)}쪽 내외)`
+  el.innerHTML = (jn+fn+pn+gn+hn)>0
+    ? `선택한 조건에 <b>묵상노트 ${jn}건</b>, <b>기도노트 ${pn}건</b>, <b>감사 목록 ${gn}건</b>, <b>100감사 ${hn}건</b>, <b>교제 기록 ${fn}건</b>이 포함돼요. (표지·구분면 포함 총 ${jn+fn+pn+gn+hn+2+(jn?1:0)+(fn?1:0)+(pn?1:0)+(gn?1:0)+(hn?1:0)}쪽 내외)`
     : `선택한 조건에 해당하는 기록이 없어요. 조건을 조정해 보세요.`;
 }
 function renderEbookSection(){
   const now = TODAY;
   return `
   <div class="section-title" style="margin-bottom:2px;">📕 PDF 책자로 만들기</div>
-  <p class="section-desc">묵상노트, 기도노트, 감사 목록, 교제를 통해 배운 것들을 모아 한 권의 전자책(PDF)으로 엮어드려요. 인쇄해서 실물 책자로 만들어도 좋아요.</p>
+  <p class="section-desc">묵상노트, 기도노트, 감사 목록, 100감사, 교제를 통해 배운 것들을 모아 한 권의 전자책(PDF)으로 엮어드려요. 인쇄해서 실물 책자로 만들어도 좋아요.</p>
 
   <div class="subsection-title">🎨 표지 편집</div>
   <div class="field"><label>책 제목</label><input type="text" id="ebk_title" value="은혜의 기록"></div>
@@ -6912,6 +7293,7 @@ function renderEbookSection(){
       <label><input type="checkbox" id="ebk_incJournal" checked> 묵상노트</label>
       <label><input type="checkbox" id="ebk_incPrayer" checked> 기도노트</label>
       <label><input type="checkbox" id="ebk_incGratitude" checked> 감사 목록</label>
+      <label><input type="checkbox" id="ebk_incHundredThanks" checked> 100감사</label>
       <label><input type="checkbox" id="ebk_incFel" checked> 교제 · 배운 것</label>
     </div>
   </div>
@@ -6934,7 +7316,7 @@ function renderEbookSection(){
   <p style="font-size:11.5px;color:var(--ink-soft);margin-top:10px;line-height:1.6;">기록이 많으면 생성에 시간이 조금 걸릴 수 있어요. 생성 중 창을 닫지 마세요. 표지 사진은 저장 용량 문제로 이 기기에서 만드는 동안만 사용되고 클라우드에는 저장되지 않아요.</p>`;
 }
 function bindEbookSection(){
-  ["ebk_title","ebk_sub","ebk_author","ebk_incJournal","ebk_incPrayer","ebk_incGratitude","ebk_incFel","ebk_start","ebk_end"].forEach(id=>{
+  ["ebk_title","ebk_sub","ebk_author","ebk_incJournal","ebk_incPrayer","ebk_incGratitude","ebk_incHundredThanks","ebk_incFel","ebk_start","ebk_end"].forEach(id=>{
     document.getElementById(id).addEventListener("input", updateEbookPreview);
   });
   document.getElementById("ebk_range").addEventListener("change",(e)=>{
@@ -6963,6 +7345,13 @@ function bindEbookSection(){
 function gratitudeEntryHTML(g){
   return `<div class="booklet-entry-date">${fmtDateKor(g.date)}</div>${bookletRow("감사한 일", g.content)}`;
 }
+function hundredThanksEntryHTML(item){
+  const text = bookletText(item && item.text);
+  if(!text) return "";
+  const num = item.number ? `${item.round}회차 ${item.number}` : "";
+  const date = item.date ? fmtDateKor(item.date) : "";
+  return `<div class="booklet-entry-date">${escapeHtml(num)}</div>${bookletRow("감사", text)}${date?bookletRow("적은 날", date):""}`;
+}
 function journalEntryHTML(e){
   const qtVerse = (typeof BookletNote!=="undefined")
     ? BookletNote.joinParts([e.qt, e.verse], " · ")
@@ -6987,7 +7376,7 @@ function makeBookletNode(className, innerHtml){
   div.style.top = "0";
   return div;
 }
-function makeCoverNode(opts, jCount, fCount, pCount, gCount){
+function makeCoverNode(opts, jCount, fCount, pCount, gCount, hCount){
   const themes = {
     navy: "linear-gradient(165deg,#212B42 0%,#2B3652 100%)",
     dawn: "linear-gradient(165deg,#8B4A42 0%,#C08A3E 100%)",
@@ -7003,7 +7392,7 @@ function makeCoverNode(opts, jCount, fCount, pCount, gCount){
     ${opts.subtitle?`<div class="sub">${escapeHtml(opts.subtitle)}</div>`:""}
     ${opts.author?`<div class="sub" style="margin-top:14px;">${escapeHtml(opts.author)}</div>`:""}
     <div class="sub" style="margin-top:${opts.author?"10px":"30px"};">${fmtDateKor(dstr(TODAY))} 엮음</div>
-    <div class="sub" style="margin-top:40px;font-size:13px;">묵상 ${jCount}편 · 기도 ${pCount}편 · 감사 ${gCount}편 · 교제 기록 ${fCount}편</div>
+    <div class="sub" style="margin-top:40px;font-size:13px;">묵상 ${jCount}편 · 기도 ${pCount}편 · 감사 ${gCount}편 · 100감사 ${hCount||0}편 · 교제 기록 ${fCount}편</div>
   `);
   node.style.background = themes[opts.theme] || themes.navy;
   return node;
@@ -7090,7 +7479,7 @@ function makeFlowPage(flow, start, end){
   page.appendChild(win);
   return page;
 }
-async function buildAndDownloadBooklet(opts, journal, fellowship, prayers, gratitudes, onProgress){
+async function buildAndDownloadBooklet(opts, journal, fellowship, prayers, gratitudes, hundredThanks, onProgress){
   if(!window.html2canvas || !window.jspdf){ throw new Error("PDF 라이브러리를 불러오지 못했어요."); }
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF({unit:"pt", format:"a4"});
@@ -7102,6 +7491,7 @@ async function buildAndDownloadBooklet(opts, journal, fellowship, prayers, grati
   if(journal.length) sections.push({title:"묵상노트", sub:"그날 받은 은혜와 삶의 적용, 감사의 기록", html: journal.map(journalEntryHTML)});
   if(prayers.length) sections.push({title:"기도노트", sub:"드린 기도와 그 응답의 기록", html: prayers.map(prayerEntryHTML)});
   if(gratitudes.length) sections.push({title:"감사 목록", sub:"기도제목과 상관없이, 따로 감사했던 순간들", html: gratitudes.map(gratitudeEntryHTML)});
+  if(hundredThanks.length) sections.push({title:"100감사", sub:"하나씩 채워 가는 감사의 목록", html: hundredThanks.map(hundredThanksEntryHTML).filter(Boolean)});
   if(fellowship.length) sections.push({title:"교제와 배운 것", sub:"만남을 통해 나누고 깨달은 것들", html: fellowship.map(fellowshipEntryHTML)});
 
   let done = 0, total = 0;
@@ -7141,7 +7531,7 @@ async function buildAndDownloadBooklet(opts, journal, fellowship, prayers, grati
     total = 2 + sections.reduce((n,sec)=> n + 1 + sec.pages.length, 0);
 
     // 2) 표지 → (섹션 표지 → 본문 쪽들) → 마무리
-    await addNode(makeCoverNode(opts, journal.length, fellowship.length, prayers.length, gratitudes.length));
+    await addNode(makeCoverNode(opts, journal.length, fellowship.length, prayers.length, gratitudes.length, hundredThanks.length));
     for(const sec of sections){
       await addNode(makeDividerNode(sec.title, sec.sub));
       for(const [st, en] of sec.pages) await addNode(makeFlowPage(sec.flow, st, en));
@@ -7156,21 +7546,22 @@ async function buildAndDownloadBooklet(opts, journal, fellowship, prayers, grati
 }
 async function handleGeneratePdf(){
   const opts = collectBookletOptions();
-  const {journal, fellowship, prayers, gratitudes} = getBookletEntries(opts);
+  const {journal, fellowship, prayers, gratitudes, hundredThanks} = getBookletEntries(opts);
   const jn = opts.incJournal ? journal : [];
   const fn = opts.incFel ? fellowship : [];
   const pn = opts.incPrayer ? prayers : [];
   const gn = opts.incGratitude ? gratitudes : [];
-  if(jn.length===0 && fn.length===0 && pn.length===0 && gn.length===0){ showToast("포함할 기록이 없어요. 조건을 확인해 주세요."); return; }
-  if(jn.length+fn.length+pn.length+gn.length > 60){
-    if(!confirm(`기록이 총 ${jn.length+fn.length+pn.length+gn.length}건으로 많아 생성에 시간이 걸릴 수 있어요. 계속할까요?`)) return;
+  const hn = opts.incHundredThanks ? hundredThanks : [];
+  if(jn.length===0 && fn.length===0 && pn.length===0 && gn.length===0 && hn.length===0){ showToast("포함할 기록이 없어요. 조건을 확인해 주세요."); return; }
+  if(jn.length+fn.length+pn.length+gn.length+hn.length > 60){
+    if(!confirm(`기록이 총 ${jn.length+fn.length+pn.length+gn.length+hn.length}건으로 많아 생성에 시간이 걸릴 수 있어요. 계속할까요?`)) return;
   }
   const btn = document.getElementById("ebk_genBtn");
   const origText = btn.textContent;
   btn.disabled = true;
   try{
     const before = snapshotGamify();
-    await buildAndDownloadBooklet(opts, jn, fn, pn, gn, (done,total)=>{ btn.textContent = `생성 중… (${done}/${total})`; });
+    await buildAndDownloadBooklet(opts, jn, fn, pn, gn, hn, (done,total)=>{ btn.textContent = `생성 중… (${done}/${total})`; });
     state.gamifyCounts.bookletsMade = (state.gamifyCounts.bookletsMade||0)+1;
     persist("gamifyCounts");
     showToast("PDF 책자를 만들었어요!");
@@ -7904,6 +8295,7 @@ function resetSession(){
   pendingMarkSync = { highlights:false, reading:false };
   pendingMemoSync = false;
   pendingYearlyGoalsSync = false;
+  pendingHundredThanksSync = false;
   pendingLastReadSync = false;
   state = defaultState();
   if(typeof isolateVerseVoice==="function") isolateVerseVoice();
@@ -7944,6 +8336,7 @@ async function startSession(){
   flushMarkSync();
   flushMemoSync();
   flushYearlyGoalsSync();
+  flushHundredThanksSync();
   flushLastReadSync();
   applyBibleLastRead();
   loadAdminQuotes().then(()=>{ if(dataLoaded && (ui.tab==="home"||ui.tab==="quotes")) renderAll(); });

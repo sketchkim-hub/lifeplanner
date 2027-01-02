@@ -113,7 +113,7 @@ assert.match(source, /bindScrollLock/);
 assert.match(source, /canScrollBy/);
 assert.match(source, /fitTextareaHeight/);
 assert.match(html, /fitBibleMeditationAreas/);
-assert.match(sw, /deungbul-cache-v33/);
+assert.match(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);

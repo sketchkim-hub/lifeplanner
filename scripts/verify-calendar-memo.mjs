@@ -144,7 +144,7 @@ assert.match(html, /CalendarMemo\.applyMemo/);
 assert.match(html, /CalendarMemo\.writeLocal/);
 assert.match(html, /CalendarMemo\.pick/);
 assert.match(html, /cal-memo-mark/);
-assert.match(sw, /deungbul-cache-v33/);
+assert.match(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);

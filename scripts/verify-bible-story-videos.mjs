@@ -153,7 +153,7 @@ assert.doesNotMatch(html, /referrerpolicy\s*=\s*["']no-referrer["']/);
 const videosJs = readFileSync(path.join(root, "bible-story-videos.js"), "utf8");
 assert.match(videosJs, /youtube-nocookie\.com\/embed\//);
 assert.doesNotMatch(videosJs, /referrerpolicy/);
-assert.match(sw, /deungbul-cache-v33/);
+assert.match(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v29/);

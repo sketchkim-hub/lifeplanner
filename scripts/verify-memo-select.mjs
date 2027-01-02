@@ -554,7 +554,7 @@ assert.match(html, /data-memo-text/);
 assert.match(html, /class="jr-val" data-memo-text/);
 assert.match(html, /class="prayer-body" data-memo-text/);
 assert.match(html, /class="fel-body" data-memo-text/);
-assert.match(sw, /deungbul-cache-v33/);
+assert.match(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);

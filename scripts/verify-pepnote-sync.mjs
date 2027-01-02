@@ -218,7 +218,7 @@ assert.match(html, /펩노트/);
 assert.match(html, /id="googleSignIn"/);
 assert.match(html, /Google로 로그인/);
 assert.match(html, /GoogleAuthProvider|PepnoteSync\.install/);
-assert.match(sw, /deungbul-cache-v33/);
+assert.match(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v28/);
