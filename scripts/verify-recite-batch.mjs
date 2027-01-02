@@ -28,6 +28,9 @@ assert.match(html, /function isolateVerseVoice/);
 assert.match(html, /function saveCurrentTestVerse/);
 assert.match(html, /function gradeSavedVerses/);
 assert.match(html, /function goToTestVerse/);
+assert.match(html, /섞어서 출제/);
+assert.doesNotMatch(html, /sort\(\(\)=>Math\.random\(\)-0\.5\)/);
+assert.equal(typeof ReciteTest.orderQueue, "function");
 assert.match(html, /id="transcriptInput"/);
 assert.match(html, /function readTranscriptInput/);
 assert.match(html, /인식이 틀리면 위 칸을 눌러 바로 고친 뒤 저장해 주세요/);
@@ -35,8 +38,8 @@ assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공
 assert.doesNotMatch(html, /id="gradeBtn"/);
 assert.doesNotMatch(html, /id="gradeAudioBtn"/);
 assert.doesNotMatch(html, /id="transcriptBox"/);
-assert.match(sw, /deungbul-cache-v38/);
-assert.doesNotMatch(sw, /deungbul-cache-v37/);
+assert.match(sw, /deungbul-cache-v40/);
+assert.doesNotMatch(sw, /deungbul-cache-v39/);
 assert.doesNotMatch(sw, /deungbul-cache-v36/);
 assert.doesNotMatch(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v34/);
@@ -282,6 +285,7 @@ try {
     startTest("oyo");
     return {
       queue: ui.testQueue.map(c => c.id),
+      shuffle: document.getElementById("testShuffle") ? document.getElementById("testShuffle").checked : null,
       idx: ui.testIdx,
       progress: document.querySelector(".test-progress") ? document.querySelector(".test-progress").textContent : "",
       save: !!document.getElementById("saveVerseBtn"),
@@ -291,6 +295,8 @@ try {
     };
   })()`);
   assert.equal(started.queue.length, 3);
+  assert.deepEqual(started.queue, ["oyo-1", "oyo-2", "oyo-3"]);
+  assert.equal(started.shuffle, false);
   assert.equal(started.save, true);
   assert.equal(started.batch, true);
   assert.equal(started.chips, 3);
@@ -431,6 +437,7 @@ try {
       shown: !!box,
       text: box ? box.innerText : "",
       log: state.testLog.length,
+      resultIds: ui.testSession.results.items.map(item => item.card && item.card.id),
       scores: state.testLog.map(r => r.score),
       modes: state.testLog.map(r => r.mode),
       review: state.gamifyCounts.reviewCount,
@@ -445,6 +452,7 @@ try {
   assert.match(graded.text, /정답 비교/);
   assert.match(graded.text, /수정/);
   assert.equal(graded.log, 3);
+  assert.deepEqual(graded.resultIds, started.queue);
   assert.equal(graded.review, 3);
   assert.equal(graded.audioTests, 1);
   assert.ok(graded.modes.includes("audio"));
@@ -476,6 +484,40 @@ try {
   assert.equal(single.shown, true);
   assert.equal(single.chips, 0);
   assert.match(single.text, /한꺼번에 채점 결과/);
+
+  const fiveEight = await evaluate(`(async () => {
+    await loadNavVerses();
+    ui.tab = "memory";
+    ui.memTab = "five";
+    ui.testShuffle = false;
+    renderAll();
+    startBulkTest("five");
+    const fiveNums = [...document.querySelectorAll(".bulk-slot-num")].map(el => el.textContent);
+    const fiveFirst = memCards("five")[0];
+    startBulkTest("eight");
+    const eightCount = document.querySelectorAll(".bulk-slot").length;
+    const eightFirst = memCards("eight")[0];
+    ui.memTab = "sixty";
+    renderAll();
+    document.querySelector('[data-rangeall="sixty"]').click();
+    document.querySelector('[data-testpicked="sixty"]').click();
+    return {
+      fiveNums,
+      fiveFirst: fiveFirst && fiveFirst.ref,
+      fiveNs: memCards("five").map(c => c.n),
+      eightCount,
+      eightFirst: eightFirst && eightFirst.ref,
+      eightNs: memCards("eight").map(c => c.n),
+      sixtyNs: ui.testQueue.map(c => c.n),
+      sixtyFirst: ui.testQueue[0] && ui.testQueue[0].ref
+    };
+  })()`);
+  assert.deepEqual(fiveEight.fiveNs, [1,2,3,4,5]);
+  assert.equal(fiveEight.fiveNums.length, 5);
+  assert.deepEqual(fiveEight.eightNs, [1,2,3,4,5,6,7,8]);
+  assert.equal(fiveEight.eightCount, 8);
+  assert.deepEqual(fiveEight.sixtyNs, Array.from({length:60}, (_,i)=>i+1));
+  assert.equal(fiveEight.sixtyFirst, "고후 5:17");
 
   await evaluate(`(() => {
     const bar = document.querySelector(".tabbar");

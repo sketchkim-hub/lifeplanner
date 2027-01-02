@@ -27,9 +27,12 @@ assert.match(html, /data-rangeseries/);
 assert.match(html, /rangeFrom/);
 assert.match(html, /rangeFrom180/);
 assert.match(html, /function startPickedTest/);
+assert.match(html, /섞어서 출제/);
+assert.match(html, /id="testShuffle"/);
+assert.doesNotMatch(html, /sort\(\(\)=>Math\.random\(\)-0\.5\)/);
 assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다\./);
-assert.match(sw, /deungbul-cache-v38/);
-assert.doesNotMatch(sw, /deungbul-cache-v37/);
+assert.match(sw, /deungbul-cache-v40/);
+assert.doesNotMatch(sw, /deungbul-cache-v39/);
 assert.doesNotMatch(sw, /deungbul-cache-v36/);
 assert.doesNotMatch(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v34/);
@@ -68,13 +71,23 @@ assert.deepEqual(ReciteTest.SIXTY_PARTS.map((part) => part.group), [
 ]);
 assert.equal(ReciteTest.ONE_EIGHTY_SERIES.length, 5);
 assert.equal(ReciteTest.ONE_EIGHTY_GROUPS.length, 15);
+assert.deepEqual(sixtyCards.map((card) => card.n), Array.from({ length: 60 }, (_, i) => i + 1));
+assert.deepEqual(oneEightyCards.map((card) => card.n), Array.from({ length: 180 }, (_, i) => i + 1));
+assert.deepEqual(sixtyCards.slice(0, 12).map((card) => card.group), Array(12).fill("A 새로운 삶"));
+assert.equal(sixtyCards[0].ref, "고후 5:17");
+assert.equal(sixtyCards[12].ref, "롬 3:23");
+assert.equal(sixtyCards[24].ref, "고전 3:16");
+assert.equal(oneEightyCards[0].ref, "요 1:1,14");
+assert.equal(oneEightyCards[36].ref, "엡 4:15");
+assert.deepEqual(ReciteTest.orderQueue(sixtyCards, false).map((card) => card.n), sixtyCards.map((card) => card.n));
 
 for (const part of ReciteTest.SIXTY_PARTS) {
   const picked = ReciteTest.describeSelection("sixty", [part.group], sixtyCards, { mode: "groups" });
   assert.equal(picked.count, 12, part.group);
   assert.equal(picked.label, part.id + " 파트 · 12구절");
   assert.ok(picked.cards.every((card) => card.group === part.group), part.group);
-  assert.deepEqual(picked.cards.map((card) => card.n), picked.cards.map((_, i) => sixtyCards.find((c) => c.group === part.group && c.n === picked.cards[i].n).n));
+  const expectedNs = sixtyCards.filter((card) => card.group === part.group).map((card) => card.n);
+  assert.deepEqual(picked.cards.map((card) => card.n), expectedNs, part.group + " source order");
 }
 
 const ab = ReciteTest.describeSelection("sixty", ["A 새로운 삶", "B 그리스도를 전파함"], sixtyCards, { mode: "groups" });
@@ -82,10 +95,23 @@ assert.equal(ab.count, 24);
 assert.equal(ab.label, "A·B 파트 · 24구절");
 assert.ok(ab.cards.every((card) => card.group === "A 새로운 삶" || card.group === "B 그리스도를 전파함"));
 assert.equal(ab.cards.filter((card) => card.group === "C 하나님을 의뢰함").length, 0);
+assert.deepEqual(ab.cards.map((card) => card.n), Array.from({ length: 24 }, (_, i) => i + 1));
+
+const acClickOrder = ReciteTest.describeSelection("sixty", ["C 하나님을 의뢰함", "A 새로운 삶"], sixtyCards, { mode: "groups" });
+assert.equal(acClickOrder.count, 24);
+assert.deepEqual(acClickOrder.cards.map((card) => card.n), [
+  ...Array.from({ length: 12 }, (_, i) => i + 1),
+  ...Array.from({ length: 12 }, (_, i) => i + 25)
+]);
+assert.deepEqual(acClickOrder.cards.map((card) => card.group), [
+  ...Array(12).fill("A 새로운 삶"),
+  ...Array(12).fill("C 하나님을 의뢰함")
+]);
 
 const sixtyAll = ReciteTest.describeSelection("sixty", [], sixtyCards, { mode: "all" });
 assert.equal(sixtyAll.count, 60);
 assert.equal(sixtyAll.label, "전체 · 60구절");
+assert.deepEqual(sixtyAll.cards.map((card) => card.n), Array.from({ length: 60 }, (_, i) => i + 1));
 
 const sixtyRange = ReciteTest.describeSelection("sixty", [], sixtyCards, { mode: "range", from: 13, to: 24 });
 assert.equal(sixtyRange.count, 12);
@@ -103,6 +129,8 @@ for (const series of ReciteTest.ONE_EIGHTY_SERIES) {
   assert.equal(picked.count, 36, series.title);
   assert.equal(picked.label, series.title + " · 36구절");
   assert.ok(picked.cards.every((card) => series.groups.includes(card.group)), series.title);
+  const expectedNs = oneEightyCards.filter((card) => series.groups.includes(card.group)).map((card) => card.n);
+  assert.deepEqual(picked.cards.map((card) => card.n), expectedNs, series.title + " source order");
 }
 
 const twoSeries = ReciteTest.describeSelection(
@@ -117,6 +145,15 @@ assert.ok(twoSeries.cards.every((card) =>
   ReciteTest.ONE_EIGHTY_SERIES[0].groups.includes(card.group) ||
   ReciteTest.ONE_EIGHTY_SERIES[1].groups.includes(card.group)
 ));
+assert.deepEqual(twoSeries.cards.map((card) => card.n), Array.from({ length: 72 }, (_, i) => i + 1));
+
+const reverseSeries = ReciteTest.describeSelection(
+  "oneEighty",
+  ReciteTest.ONE_EIGHTY_SERIES[1].groups.concat(ReciteTest.ONE_EIGHTY_SERIES[0].groups),
+  oneEightyCards,
+  { mode: "groups" }
+);
+assert.deepEqual(reverseSeries.cards.map((card) => card.n), Array.from({ length: 72 }, (_, i) => i + 1));
 
 const mixed = ReciteTest.describeSelection("oneEighty", ["예수 그리스도", "기도"], oneEightyCards, { mode: "groups" });
 assert.equal(mixed.count, 24);
@@ -327,6 +364,7 @@ try {
     return {
       sixtyBoard: !!document.getElementById("sixtyRangeBoard"),
       oneEightyBoard: !!document.getElementById("oneEightyRangeBoard"),
+      shuffle: document.getElementById("testShuffle") ? document.getElementById("testShuffle").checked : null,
       sixtySummary: document.getElementById("sixtyRangeSummary") ? document.getElementById("sixtyRangeSummary").textContent : "",
       oneEightySummary: document.getElementById("oneEightyRangeSummary") ? document.getElementById("oneEightyRangeSummary").textContent : "",
       partChips: document.querySelectorAll('#sixtyRangeBoard [data-rangegroup]').length,
@@ -339,6 +377,7 @@ try {
   })()`);
   assert.equal(opened.sixtyBoard, true);
   assert.equal(opened.oneEightyBoard, true);
+  assert.equal(opened.shuffle, false);
   assert.equal(opened.partChips, 5);
   assert.equal(opened.seriesChips, 5);
   assert.equal(opened.groupChips, 15);
@@ -365,7 +404,8 @@ try {
       summary,
       count: ui.testQueue.length,
       groups: [...new Set(ui.testQueue.map(c => c.group))],
-      ns: ui.testQueue.map(c => c.n).sort((a,b)=>a-b),
+      ns: ui.testQueue.map(c => c.n),
+      refs: ui.testQueue.map(c => c.ref),
       label: ui.testRangeLabel,
       progress: document.querySelector(".test-progress") ? document.querySelector(".test-progress").textContent : ""
     };
@@ -374,6 +414,8 @@ try {
   assert.equal(partA.count, 12);
   assert.deepEqual(partA.groups, ["A 새로운 삶"]);
   assert.deepEqual(partA.ns, [1,2,3,4,5,6,7,8,9,10,11,12]);
+  assert.equal(partA.refs[0], "고후 5:17");
+  assert.equal(partA.refs[11], "롬 1:16");
   assert.equal(partA.label, "A 파트 · 12구절");
   assert.match(partA.progress, /A 파트 · 12구절/);
 
@@ -391,7 +433,9 @@ try {
       text: box ? box.innerText : "",
       log: state.testLog.length,
       labels: [...new Set(state.testLog.map(r => r.rangeLabel))],
-      groups: [...new Set(ui.testQueue.map(c => c.group))]
+      groups: [...new Set(ui.testQueue.map(c => c.group))],
+      resultNs: ui.testSession.results.items.map(item => item.card && item.card.n),
+      resultHeads: [...box.querySelectorAll(".test-result-head b")].map(el => el.textContent)
     };
   })()`);
   assert.equal(gradedA.saved, 12);
@@ -401,6 +445,10 @@ try {
   assert.equal(gradedA.log, 12);
   assert.deepEqual(gradedA.labels, ["A 파트 · 12구절"]);
   assert.deepEqual(gradedA.groups, ["A 새로운 삶"]);
+  assert.deepEqual(gradedA.resultNs, [1,2,3,4,5,6,7,8,9,10,11,12]);
+  assert.match(gradedA.resultHeads[0], /1구절/);
+  assert.match(gradedA.resultHeads[0], /고후 5:17/);
+  assert.match(gradedA.resultHeads[11], /12구절/);
 
   await evaluate(`(() => {
     const toast = document.querySelector(".toast, #toast, .gamify-toast");
@@ -425,14 +473,58 @@ try {
     return {
       summary,
       count: ui.testQueue.length,
-      groups: [...new Set(ui.testQueue.map(c => c.group))].sort(),
+      groups: [...new Set(ui.testQueue.map(c => c.group))],
+      ns: ui.testQueue.map(c => c.n),
       label: ui.testRangeLabel
     };
   })()`);
   assert.equal(partAB.summary, "A·B 파트 · 24구절");
   assert.equal(partAB.count, 24);
   assert.deepEqual(partAB.groups, ["A 새로운 삶", "B 그리스도를 전파함"]);
+  assert.deepEqual(partAB.ns, [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24]);
   assert.equal(partAB.label, "A·B 파트 · 24구절");
+
+  const partCA = await evaluate(`(() => {
+    ui.testCat = null; ui.testQueue = []; ui.testSession = null; ui.testShowResults = false; ui.testRangeLabel = "";
+    renderAll();
+    document.querySelector('[data-rangeall="sixty"]').click();
+    document.querySelector('#sixtyRangeBoard [data-group="C 하나님을 의뢰함"]').click();
+    document.querySelector('#sixtyRangeBoard [data-group="A 새로운 삶"]').click();
+    const summary = document.getElementById("sixtyRangeSummary").textContent;
+    document.querySelector('[data-testpicked="sixty"]').click();
+    return {
+      summary,
+      count: ui.testQueue.length,
+      ns: ui.testQueue.map(c => c.n),
+      groups: ui.testQueue.map(c => c.group),
+      label: ui.testRangeLabel
+    };
+  })()`);
+  assert.equal(partCA.summary, "A·C 파트 · 24구절");
+  assert.equal(partCA.count, 24);
+  assert.deepEqual(partCA.ns, [1,2,3,4,5,6,7,8,9,10,11,12,25,26,27,28,29,30,31,32,33,34,35,36]);
+  assert.deepEqual(partCA.groups.slice(0, 12), Array(12).fill("A 새로운 삶"));
+  assert.deepEqual(partCA.groups.slice(12), Array(12).fill("C 하나님을 의뢰함"));
+  assert.equal(partCA.label, "A·C 파트 · 24구절");
+
+  const sixtyAllUi = await evaluate(`(() => {
+    ui.testCat = null; ui.testQueue = []; ui.testSession = null; ui.testShowResults = false; ui.testRangeLabel = "";
+    renderAll();
+    document.querySelector('[data-rangeall="sixty"]').click();
+    document.querySelector('[data-testpicked="sixty"]').click();
+    return {
+      count: ui.testQueue.length,
+      ns: ui.testQueue.map(c => c.n),
+      first: ui.testQueue[0] && ui.testQueue[0].ref,
+      last: ui.testQueue[59] && ui.testQueue[59].ref,
+      label: ui.testRangeLabel
+    };
+  })()`);
+  assert.equal(sixtyAllUi.count, 60);
+  assert.deepEqual(sixtyAllUi.ns, Array.from({length:60}, (_,i)=>i+1));
+  assert.equal(sixtyAllUi.first, "고후 5:17");
+  assert.equal(sixtyAllUi.last, "마 5:16");
+  assert.equal(sixtyAllUi.label, "전체 · 60구절");
 
   const rangeSixty = await evaluate(`(() => {
     ui.testCat = null; ui.testQueue = []; ui.testSession = null; ui.testShowResults = false; ui.testRangeLabel = "";
@@ -442,7 +534,7 @@ try {
     document.querySelector('[data-testrange="sixty"]').click();
     return {
       count: ui.testQueue.length,
-      ns: ui.testQueue.map(c => c.n).sort((a,b)=>a-b),
+      ns: ui.testQueue.map(c => c.n),
       groups: [...new Set(ui.testQueue.map(c => c.group))],
       label: ui.testRangeLabel
     };
@@ -463,7 +555,8 @@ try {
       summary,
       count: ui.testQueue.length,
       groups: [...new Set(ui.testQueue.map(c => c.group))],
-      ns: ui.testQueue.map(c => c.n).sort((a,b)=>a-b),
+      ns: ui.testQueue.map(c => c.n),
+      first: ui.testQueue[0] && ui.testQueue[0].ref,
       label: ui.testRangeLabel
     };
   })()`);
@@ -471,6 +564,7 @@ try {
   assert.equal(seriesGroup.count, 12);
   assert.deepEqual(seriesGroup.groups, ["예수 그리스도"]);
   assert.deepEqual(seriesGroup.ns, [1,2,3,4,5,6,7,8,9,10,11,12]);
+  assert.equal(seriesGroup.first, "요 1:1,14");
   assert.equal(seriesGroup.label, "예수 그리스도 · 12구절");
 
   const seriesFull = await evaluate(`(() => {
@@ -483,21 +577,23 @@ try {
     return {
       summary,
       count: ui.testQueue.length,
-      groups: [...new Set(ui.testQueue.map(c => c.group))].sort(),
+      groups: [...new Set(ui.testQueue.map(c => c.group))],
+      ns: ui.testQueue.map(c => c.n),
       label: ui.testRangeLabel
     };
   })()`);
   assert.equal(seriesFull.summary, "하나님을 알아감 · 36구절");
   assert.equal(seriesFull.count, 36);
-  assert.deepEqual(seriesFull.groups, ["성령", "예수 그리스도", "하나님"].sort());
+  assert.deepEqual(seriesFull.groups, ["예수 그리스도", "성령", "하나님"]);
+  assert.deepEqual(seriesFull.ns, Array.from({length:36}, (_,i)=>i+1));
   assert.equal(seriesFull.label, "하나님을 알아감 · 36구절");
 
   const twoSeriesUi = await evaluate(`(() => {
     ui.testCat = null; ui.testQueue = []; ui.testSession = null; ui.testShowResults = false; ui.testRangeLabel = "";
     renderAll();
     document.querySelector('[data-rangeall="oneEighty"]').click();
-    document.querySelector('[data-rangeseries="knowGod"]').click();
     document.querySelector('[data-rangeseries="growLove"]').click();
+    document.querySelector('[data-rangeseries="knowGod"]').click();
     const summary = document.getElementById("oneEightyRangeSummary").textContent;
     document.querySelector('[data-testpicked="oneEighty"]').click();
     const groups = [...new Set(ui.testQueue.map(c => c.group))];
@@ -505,12 +601,15 @@ try {
       summary,
       count: ui.testQueue.length,
       groups,
+      ns: ui.testQueue.map(c => c.n),
       label: ui.testRangeLabel
     };
   })()`);
   assert.equal(twoSeriesUi.count, 72);
   assert.match(twoSeriesUi.summary, /72구절/);
   assert.equal(twoSeriesUi.groups.length, 6);
+  assert.deepEqual(twoSeriesUi.groups, ["예수 그리스도", "성령", "하나님", "사랑으로 말함", "사랑으로 대함", "사랑으로 행함"]);
+  assert.deepEqual(twoSeriesUi.ns, Array.from({length:72}, (_,i)=>i+1));
   assert.ok(twoSeriesUi.groups.every((name) =>
     ["예수 그리스도", "성령", "하나님", "사랑으로 말함", "사랑으로 대함", "사랑으로 행함"].includes(name)
   ));
