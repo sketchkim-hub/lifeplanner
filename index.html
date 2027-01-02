@@ -489,8 +489,9 @@ input,textarea,select{font-family:inherit;}
 .yg-motto{margin-top:12px;}
 .yg-motto textarea{
   width:100%;max-width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;
-  padding:9px 11px;font-size:16px;background:var(--input);color:var(--ink);min-height:72px;
-  line-height:1.6;resize:vertical;font-family:inherit;
+  padding:9px 11px;font-size:16px;background:var(--input);color:var(--ink);
+  line-height:1.6;min-height:calc(1.6em * 4 + 18px + 2px);max-height:none;
+  overflow-y:auto;resize:vertical;font-family:inherit;
 }
 .yg-motto textarea:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
 .yg-list{list-style:none;margin:0;padding:0;}
@@ -2467,6 +2468,7 @@ function restorePanelDrafts(drafts){
     const el = document.getElementById(id);
     if(el) el.value = drafts.values[id];
   });
+  fitYearlyMottoArea();
   if(!drafts.focusId) return;
   if((drafts.focusId==="ygMotto" || drafts.focusId==="ygNewItem" || drafts.focusId==="ygEditInput") && !sameHome) return;
   if((drafts.focusId==="htNewItem" || drafts.focusId==="htEditInput") && !sameHundred) return;
@@ -2474,6 +2476,28 @@ function restorePanelDrafts(drafts){
   if(!focusEl) return;
   focusEl.focus();
   try{ focusEl.setSelectionRange(drafts.selStart, drafts.selEnd); }catch(err){}
+}
+function yearlyMottoBox(area){
+  const cs = window.getComputedStyle(area);
+  const font = parseFloat(cs.fontSize) || 16;
+  const parsedLine = parseFloat(cs.lineHeight);
+  const line = Number.isFinite(parsedLine) ? parsedLine : font * 1.6;
+  const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+  const minH = parseFloat(cs.minHeight);
+  return {
+    min: Number.isFinite(minH) ? minH : (line * 4 + pad + border),
+    max: line * 8 + pad + border
+  };
+}
+function fitYearlyMottoArea(ta){
+  const area = ta || document.getElementById("ygMotto");
+  if(!area) return;
+  const box = yearlyMottoBox(area);
+  area.style.height = "auto";
+  const borders = Math.max(0, area.offsetHeight - area.clientHeight);
+  const needed = area.scrollHeight + borders;
+  area.style.height = Math.min(Math.max(needed, box.min), box.max) + "px";
 }
 function commitYearlyMotto(){
   if(typeof YearlyGoals==="undefined") return;
@@ -2531,7 +2555,7 @@ function renderYearlyGoalsCard(){
     ${prog.total?`<div class="day-progress-bg"><div class="day-progress-fill" id="ygProgressFill" style="width:${prog.percent}%"></div></div>`:""}
     <div class="field yg-motto">
       <label for="ygMotto">올해의 방향 · 다짐</label>
-      <textarea id="ygMotto" maxlength="500" placeholder="예: 말씀과 기도로 하루를 여는 한 해">${escapeHtml(entry.motto)}</textarea>
+      <textarea id="ygMotto" rows="4" maxlength="500" placeholder="예: 말씀과 기도로 하루를 여는 한 해">${escapeHtml(entry.motto)}</textarea>
     </div>
     ${itemsHtml}
     <div class="yg-add">
@@ -2565,7 +2589,12 @@ function bindYearlyGoals(){
     renderAll();
   });
   const motto = document.getElementById("ygMotto");
-  if(motto) motto.addEventListener("blur", ()=> commitYearlyMotto());
+  if(motto){
+    motto.addEventListener("blur", ()=> commitYearlyMotto());
+    motto.addEventListener("input", ()=> fitYearlyMottoArea(motto));
+    motto.addEventListener("compositionend", ()=> fitYearlyMottoArea(motto));
+    fitYearlyMottoArea(motto);
+  }
   const addBtn = document.getElementById("ygAddItem");
   const addInput = document.getElementById("ygNewItem");
   let ygAddDraft = "";
