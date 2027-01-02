@@ -1,4 +1,4 @@
-const CACHE_NAME = "deungbul-cache-v37";
+const CACHE_NAME = "deungbul-cache-v39";
 const APP_SHELL = [
   "./",
   "./index.html",

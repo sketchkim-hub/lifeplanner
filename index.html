@@ -406,6 +406,8 @@ input,textarea,select{font-family:inherit;}
 .test-range-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
 .test-range-actions .btn{min-height:44px;}
 .test-range-note{font-size:12px;color:var(--ink-soft);margin:8px 0 0;line-height:1.5;}
+.test-shuffle{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;}
+.test-shuffle input{width:18px;height:18px;accent-color:var(--navy);}
 .score-tag{font-weight:700;font-size:15px;}
 .test-verse-nav{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 12px;}
 .test-verse-chip{
@@ -704,9 +706,19 @@ input,textarea,select{font-family:inherit;}
 .ht-meta{margin-top:4px;font-size:11.5px;color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;}
 .ht-link{border:none;background:none;padding:0;color:var(--gold);font-size:11.5px;font-weight:700;cursor:pointer;}
 .ht-actions{display:flex;gap:6px;flex:none;}
-.ht-add{display:flex;gap:6px;margin-top:12px;}
-.ht-add input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:16px;background:var(--input);color:var(--ink);}
-.ht-add input:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
+.ht-add{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap;}
+.ht-add input,.ht-add select{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:16px;background:var(--input);color:var(--ink);}
+.ht-add input:focus,.ht-add select:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
+.ht-cats{margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);}
+.ht-cats-head{font-size:12.5px;font-weight:700;color:var(--navy);margin:0 0 8px;}
+.ht-cat-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;}
+.ht-cat-chip{min-height:36px;border:1px solid var(--line);background:var(--card);color:var(--ink-soft);padding:6px 10px;border-radius:999px;font-size:12px;font-weight:700;}
+.ht-cat-chip.active{background:var(--navy);border-color:var(--navy);color:var(--on-navy);}
+.ht-cat-add{display:flex;gap:6px;flex-wrap:wrap;}
+.ht-cat-add input{flex:1;min-width:120px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px;background:var(--input);color:var(--ink);}
+.ht-move{display:flex;flex-direction:column;gap:4px;flex:none;}
+.ht-move .icon-btn{min-width:36px;min-height:32px;}
+.ht-cat-tag{display:inline-block;padding:1px 7px;border-radius:999px;background:rgba(91,107,79,0.12);color:var(--sage);font-weight:700;}
 .ht-done{margin:12px 0 0;padding:12px 14px;border-radius:10px;background:rgba(91,107,79,0.1);color:var(--sage);font-size:13.5px;line-height:1.6;}
 .ht-pick{display:flex;flex-direction:column;gap:8px;margin:8px 0 14px;}
 .ht-pick label{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.5;color:var(--ink);font-weight:400;}
@@ -716,7 +728,8 @@ input,textarea,select{font-family:inherit;}
   .ht-add{flex-wrap:wrap;}
   .ht-add .btn{flex:1 1 auto;}
   .ht-item{flex-wrap:wrap;}
-  .ht-actions{width:100%;justify-content:flex-end;}
+  .ht-actions,.ht-move{width:100%;justify-content:flex-end;}
+  .ht-move{flex-direction:row;}
 }
 
 /* ---------- 날짜별 목록: 이번 달은 펼침, 지난 달은 월별로 접기 ---------- */
@@ -1561,12 +1574,12 @@ function defaultUi(){
   goalYear: TODAY.getFullYear(), ygEditId:null,
   testCat:null, testQueue:[], testIdx:0, testFlipped:false,
   testMode:"text", recording:false, transcriptFinal:"", transcriptInterim:"",
-  testSession:null, testShowResults:false, testRangeLabel:"",
+  testSession:null, testShowResults:false, testRangeLabel:"", testShuffle:false,
   testRangePick:{
     sixty:{mode:"all", groups:[], from:1, to:60},
     oneEighty:{mode:"all", groups:[], from:1, to:180}
   },
-  listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", prayerPane:"notes", htRound:0, htEditId:null, bibleBook:"디모데전서", bibleLastChapter:0, editingCardId:null, testBulkMode:false, quoteTheme:"all",
+  listMode:"day", listRefDate: dstr(TODAY), prayerFilter:"all", prayerPane:"notes", htRound:0, htEditId:null, htCatFilter:"all", grCatFilter:"all", bibleBook:"디모데전서", bibleLastChapter:0, editingCardId:null, testBulkMode:false, quoteTheme:"all",
   openGroups:{}, openEntries:{}
   };
 }
@@ -2423,7 +2436,7 @@ function liveFieldValue(id, fallback){
   if(el && typeof el.value==="string") return el.value;
   return fallback==null ? "" : String(fallback);
 }
-const PANEL_DRAFT_IDS = ["ygMotto","ygNewItem","ygEditInput","htNewItem","htEditInput"];
+const PANEL_DRAFT_IDS = ["ygMotto","ygNewItem","ygEditInput","htNewItem","htEditInput","htNewCategory","htNewCatSelect"];
 function shownHundredRound(){
   const activeRound = document.querySelector("[data-ht-round].active");
   if(activeRound) return Number(activeRound.getAttribute("data-ht-round")) || 0;
@@ -2464,14 +2477,14 @@ function restorePanelDrafts(drafts){
   PANEL_DRAFT_IDS.forEach(id=>{
     if(!Object.prototype.hasOwnProperty.call(drafts.values, id)) return;
     if((id==="ygMotto" || id==="ygNewItem" || id==="ygEditInput") && !sameHome) return;
-    if((id==="htNewItem" || id==="htEditInput") && !sameHundred) return;
+    if((id==="htNewItem" || id==="htEditInput" || id==="htNewCategory" || id==="htNewCatSelect") && !sameHundred) return;
     const el = document.getElementById(id);
     if(el) el.value = drafts.values[id];
   });
   fitYearlyMottoArea();
   if(!drafts.focusId) return;
   if((drafts.focusId==="ygMotto" || drafts.focusId==="ygNewItem" || drafts.focusId==="ygEditInput") && !sameHome) return;
-  if((drafts.focusId==="htNewItem" || drafts.focusId==="htEditInput") && !sameHundred) return;
+  if((drafts.focusId==="htNewItem" || drafts.focusId==="htEditInput" || drafts.focusId==="htNewCategory" || drafts.focusId==="htNewCatSelect") && !sameHundred) return;
   const focusEl = document.getElementById(drafts.focusId);
   if(!focusEl) return;
   focusEl.focus();
@@ -4238,7 +4251,8 @@ function renderMemory(){
 
   <div class="card">
     <div class="section-title">🎯 암송 테스트</div>
-    <p class="section-desc">5·8구절은 힌트 없이 제목·장절·본문을 전부 떠올려 한꺼번에 채점하고, 60·180구절·내 구절은 구절마다 입력하거나 녹음한 뒤 저장하고 마지막에 한꺼번에 채점해요. 카드 앞면(참조)만 보고 뒤집어 확인할 수도 있어요.</p>
+    <p class="section-desc">5·8구절은 힌트 없이 제목·장절·본문을 전부 떠올려 한꺼번에 채점하고, 60·180구절·내 구절은 구절마다 입력하거나 녹음한 뒤 저장하고 마지막에 한꺼번에 채점해요. 기본은 자료 순서대로 나오고, 필요하면 섞어서 출제할 수 있어요. 카드 앞면(참조)만 보고 뒤집어 확인할 수도 있어요.</p>
+    <label class="test-shuffle"><input type="checkbox" id="testShuffle"${ui.testShuffle?" checked":""}> 섞어서 출제</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
       ${MEM_CATEGORIES.map(c=>{
         if(c.id==="five"||c.id==="eight"){
@@ -4412,6 +4426,8 @@ function bindMemory(){
     loadNavVerses().then(()=>{ if(ui.tab==="memory") renderAll(); }).catch(()=>{ navVerseError=true; if(ui.tab==="memory") renderAll(); });
   }
   renderMemList();
+  const shuffleBox = document.getElementById("testShuffle");
+  if(shuffleBox) shuffleBox.addEventListener("change",()=>{ ui.testShuffle = !!shuffleBox.checked; });
   document.querySelectorAll("[data-teststart]").forEach(b=>b.addEventListener("click",()=>{
     startTest(b.dataset.teststart);
   }));
@@ -4546,6 +4562,15 @@ function renderMemList(){
 }
 function escapeHtml(s){ return s.replace(/[&<>"]/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m])); }
 
+function orderedTestQueue(cards){
+  const list = Array.isArray(cards) ? cards : [];
+  if(typeof ReciteTest!=="undefined" && ReciteTest.orderQueue) return ReciteTest.orderQueue(list, !!ui.testShuffle);
+  return list.slice();
+}
+function testRangeLabel(label){
+  const text = String(label||"");
+  return ui.testShuffle ? (text ? text+" · 섞어서" : "섞어서") : text;
+}
 function beginSequentialTest(catId, queue, rangeLabel){
   isolateVerseVoice();
   ui.testCat = catId; ui.testBulkMode = false;
@@ -4561,14 +4586,14 @@ function beginSequentialTest(catId, queue, rangeLabel){
 function startTest(catId){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
-  beginSequentialTest(catId, [...cards].sort(()=>Math.random()-0.5), "전체 · "+cards.length+"구절");
+  beginSequentialTest(catId, orderedTestQueue(cards), testRangeLabel("전체 · "+cards.length+"구절"));
 }
 function startTestRange(catId, from, to){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
   const slice = (typeof ReciteTest!=="undefined") ? ReciteTest.cardsInNumberRange(cards, from, to) : cards.slice(from-1, to);
   if(!slice.length){ showToast("선택한 구간에 카드가 없어요."); return; }
-  beginSequentialTest(catId, [...slice].sort(()=>Math.random()-0.5), from+"–"+to+" · "+slice.length+"구절");
+  beginSequentialTest(catId, orderedTestQueue(slice), testRangeLabel(from+"–"+to+" · "+slice.length+"구절"));
 }
 function startPickedTest(catId){
   const cards = memCards(catId);
@@ -4583,7 +4608,7 @@ function startPickedTest(catId){
     showToast(catId==="sixty" ? "시험 볼 파트를 선택해 주세요." : "시험 볼 시리즈를 선택해 주세요.");
     return;
   }
-  beginSequentialTest(catId, [...selection.cards].sort(()=>Math.random()-0.5), selection.label);
+  beginSequentialTest(catId, orderedTestQueue(selection.cards), testRangeLabel(selection.label));
 }
 function startBulkTest(catId){
   const cards = memCards(catId);
@@ -6791,7 +6816,16 @@ function renderPrayer(){
   const sorted = [...filtered].sort((a,b)=> (b.date||"").localeCompare(a.date||""));
   const praying = state.prayers.filter(p=>p.status!=="answered").length;
   const answered = state.prayers.filter(p=>p.status==="answered").length;
-  const gratitudes = [...state.gratitudes].sort((a,b)=> (b.date||"").localeCompare(a.date||""));
+  const thanksCats = thanksCategoryList();
+  const grFilter = ui.grCatFilter && (ui.grCatFilter==="all" || ui.grCatFilter==="none" || thanksCats.includes(ui.grCatFilter)) ? ui.grCatFilter : "all";
+  const gratitudes = [...state.gratitudes]
+    .filter(g=>{
+      if(grFilter==="all") return true;
+      const cat = thanksCategoryOf(g && g.category);
+      if(grFilter==="none") return !cat;
+      return cat===grFilter;
+    })
+    .sort((a,b)=> (b.date||"").localeCompare(a.date||""));
   const htCount = (typeof HundredThanks!=="undefined") ? HundredThanks.progress(state.hundredThanks).count : 0;
   return `
   <div class="memtabs" id="prayerPaneTabs">
@@ -6806,8 +6840,9 @@ function renderPrayer(){
     </div>
     <button class="btn sage" id="newGratitudeBtn">+ 감사 추가</button>
   </div>
+  ${renderThanksCategoryBoard("gratitude")}
   <div id="gratitudeList" style="margin-bottom:20px;">
-    ${renderDatedList("gratitude", gratitudes, renderGratitudeCard, `<div class="empty">아직 기록된 감사가 없어요. 오늘 감사한 일을 적어보세요.</div>`)}
+    ${renderDatedList("gratitude", gratitudes, renderGratitudeCard, `<div class="empty">${grFilter==="all"?"아직 기록된 감사가 없어요. 오늘 감사한 일을 적어보세요.":"이 영역에 해당하는 감사가 없어요."}</div>`)}
   </div>
 
   <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -6826,14 +6861,52 @@ function renderPrayer(){
     ${renderDatedList("prayer", sorted, renderPrayerCard, `<div class="empty">아직 기록된 기도제목이 없어요. 오늘의 기도부터 적어보세요.</div>`)}
   </div>`}`;
 }
+function thanksCategoryList(){
+  if(typeof HundredThanks==="undefined") return [];
+  return HundredThanks.normalize(state.hundredThanks).categories.slice();
+}
+function thanksCategoryOf(name){
+  if(typeof HundredThanks==="undefined") return "";
+  const list = thanksCategoryList();
+  const value = HundredThanks.cleanCategory(name);
+  if(!value) return "";
+  return list.find(item=>HundredThanks.cleanCategory(item).toLowerCase()===value.toLowerCase()) || "";
+}
+function thanksCategoryOptions(selected, emptyLabel){
+  const current = thanksCategoryOf(selected);
+  return `<option value="">${escapeHtml(emptyLabel||"영역 없음")}</option>` + thanksCategoryList().map(name=>
+    `<option value="${escapeAttr(name)}"${current===name?" selected":""}>${escapeHtml(name)}</option>`
+  ).join("");
+}
+function renderThanksCategoryBoard(kind){
+  const cats = thanksCategoryList();
+  const filter = kind==="hundred" ? (ui.htCatFilter||"all") : (ui.grCatFilter||"all");
+  const attr = kind==="hundred" ? "data-ht-cat-filter" : "data-gr-cat-filter";
+  const chips = [`<button type="button" class="ht-cat-chip ${filter==="all"?"active":""}" ${attr}="all">전체</button>`]
+    .concat(cats.map(name=>`<button type="button" class="ht-cat-chip ${filter===name?"active":""}" ${attr}="${escapeAttr(name)}">${escapeHtml(name)}</button>`))
+    .concat(cats.length?[`<button type="button" class="ht-cat-chip ${filter==="none"?"active":""}" ${attr}="none">영역 없음</button>`]:[])
+    .join("");
+  const manage = cats.map(name=>`<span class="ht-cat-chip">${escapeHtml(name)} <button type="button" class="ht-link" data-ht-cat-del="${escapeAttr(name)}" aria-label="${escapeAttr(name)} 영역 삭제">✕</button></span>`).join("");
+  const canAdd = cats.length < ((typeof HundredThanks!=="undefined" && HundredThanks.MAX_CATEGORIES) || 10);
+  return `<div class="ht-cats" id="${kind==="hundred"?"htCategoryBoard":"grCategoryBoard"}">
+    <div class="ht-cats-head">감사의 영역 · ${cats.length}/10</div>
+    <div class="ht-cat-row">${chips}</div>
+    ${manage?`<div class="ht-cat-row">${manage}</div>`:""}
+    ${canAdd?`<div class="ht-cat-add">
+      <input type="text" id="${kind==="hundred"?"htNewCategory":"grNewCategory"}" maxlength="24" placeholder="영역 이름을 적어 주세요. 예: 가족" enterkeyhint="done" autocomplete="off">
+      <button type="button" class="btn outline small" id="${kind==="hundred"?"htAddCategory":"grAddCategory"}">영역 추가</button>
+    </div>`:`<p class="section-desc" style="margin:0;">영역은 10개까지 적을 수 있어요.</p>`}
+  </div>`;
+}
 function renderGratitudeCard(g, compact){
   const sendBtn = (g.content && String(g.content).trim())
     ? `<button class="btn sage small" data-ht-from-gratitude="${escapeAttr(g.id)}">100감사로 보내기</button>`
     : "";
+  const cat = thanksCategoryOf(g && g.category);
   return `
   <div class="prayer-item" id="gratitude-${escapeAttr(g.id)}">
     <div class="prayer-top">
-      <div class="prayer-title">🌾 ${g.date?fmtDateKor(g.date):"날짜 미정"}</div>
+      <div class="prayer-title">🌾 ${g.date?fmtDateKor(g.date):"날짜 미정"}${cat?` · ${escapeHtml(cat)}`:""}</div>
     </div>
     ${clampWrap(compact, "gr_"+g.id, `<div class="prayer-body" data-memo-text>${escapeHtml(g.content||"")}</div>`, g.content)}
     <div class="ht-send-row">
@@ -6855,12 +6928,18 @@ function renderHundredThanks(){
   const round = HundredThanks.roundByN(pack, viewN);
   const viewingCurrent = round.n === pack.current;
   const prog = HundredThanks.progress(pack, round.n);
+  const htFilter = ui.htCatFilter && (ui.htCatFilter==="all" || ui.htCatFilter==="none" || pack.categories.includes(ui.htCatFilter)) ? ui.htCatFilter : "all";
+  const visibleItems = round.items.map((item, i)=>({item, i})).filter(row=>{
+    if(htFilter==="all") return true;
+    if(htFilter==="none") return !row.item.category;
+    return row.item.category===htFilter;
+  });
   const roundsHtml = pack.rounds.map(r=>{
     const done = r.items.length>=HundredThanks.ROUND_SIZE;
     const label = done ? `${r.n}회차 완료` : `${r.n}회차`;
     return `<button type="button" class="memtab ${r.n===round.n?"active":""}" data-ht-round="${r.n}">${htEsc(label)}</button>`;
   }).join("");
-  const itemsHtml = round.items.length ? `<ol class="ht-list">${round.items.map((item, i)=>{
+  const itemsHtml = round.items.length ? (visibleItems.length ? `<ol class="ht-list">${visibleItems.map(({item, i})=>{
     const editing = viewingCurrent && ui.htEditId===item.id;
     const dateLabel = item.date ? fmtDateKor(item.date) : "";
     const src = HundredThanks.sourceLabel(item.source);
@@ -6870,8 +6949,13 @@ function renderHundredThanks(){
         ? `<button type="button" class="ht-link" data-ht-goto-gratitude="${escapeAttr(item.sourceId)}">감사 목록 보기</button>`
         : "");
     const body = editing
-      ? `<input class="yg-edit" id="htEditInput" maxlength="300" value="${escapeAttr(item.text)}" aria-label="100감사 내용 수정">`
+      ? `<input class="yg-edit" id="htEditInput" maxlength="300" value="${escapeAttr(item.text)}" aria-label="100감사 내용 수정">
+         <select class="yg-edit" id="htEditCategory" aria-label="100감사 영역">${thanksCategoryOptions(item.category, "영역 없음")}</select>`
       : `<div class="ht-text" data-memo-text>${htEsc(item.text)}</div>`;
+    const move = viewingCurrent && htFilter==="all" && round.items.length>1 ? `<div class="ht-move">
+        <button type="button" class="icon-btn" data-ht-up="${escapeAttr(item.id)}" title="위로" ${i===0?"disabled":""}>▲</button>
+        <button type="button" class="icon-btn" data-ht-down="${escapeAttr(item.id)}" title="아래로" ${i===round.items.length-1?"disabled":""}>▼</button>
+      </div>` : "";
     const actions = viewingCurrent ? `<div class="ht-actions">
         ${editing
           ? `<button type="button" class="btn gold small" data-ht-save="${escapeAttr(item.id)}">저장</button>
@@ -6880,14 +6964,15 @@ function renderHundredThanks(){
              <button type="button" class="btn danger small" data-ht-del="${escapeAttr(item.id)}">삭제</button>`}
       </div>` : "";
     return `<li class="ht-item" id="ht-item-${escapeAttr(item.id)}">
+      ${move}
       <div class="ht-num">${i+1}</div>
       <div class="ht-body">
         ${body}
-        <div class="ht-meta">${dateLabel?`<span>${htEsc(dateLabel)}</span>`:""}<span>${htEsc(src)}</span>${item.sourceTitle && item.sourceTitle!==src?`<span>${htEsc(item.sourceTitle)}</span>`:""}${link}</div>
+        <div class="ht-meta">${dateLabel?`<span>${htEsc(dateLabel)}</span>`:""}<span>${htEsc(src)}</span>${item.category?`<span class="ht-cat-tag">${htEsc(item.category)}</span>`:""}${item.sourceTitle && item.sourceTitle!==src?`<span>${htEsc(item.sourceTitle)}</span>`:""}${link}</div>
       </div>
       ${actions}
     </li>`;
-  }).join("")}</ol>` : `<div class="empty">아직 적은 감사가 없어요. 아래에 감사한 일을 적거나, 기도 제목·감사 목록에서 보내 보세요.</div>`;
+  }).join("")}</ol>` : `<div class="empty">이 영역에 해당하는 감사가 없어요.</div>`) : `<div class="empty">아직 적은 감사가 없어요. 아래에 감사한 일을 적거나, 기도 제목·감사 목록에서 보내 보세요.</div>`;
   const doneHtml = prog.complete
     ? `<div class="ht-done">이번 ${round.n}회차 100감사를 다 채웠어요. 지금까지 적어 온 감사를 천천히 돌아보셔도 좋아요.${viewingCurrent?` 이어서 새 회차를 시작할 수 있어요.`:""}</div>
        ${viewingCurrent?`<button type="button" class="btn gold" id="htNextRound" style="margin-top:12px;">다음 회차 시작하기</button>`:""}`
@@ -6895,12 +6980,14 @@ function renderHundredThanks(){
   const addHtml = viewingCurrent && !prog.complete ? `
     <div class="ht-add">
       <input type="text" id="htNewItem" maxlength="300" placeholder="감사한 일을 적어 주세요" enterkeyhint="done" autocomplete="off">
+      <select id="htNewCatSelect" aria-label="감사 영역">${thanksCategoryOptions("", "영역 없음")}</select>
       <button type="button" class="btn gold" id="htAddItem">추가</button>
     </div>` : "";
   return `
   <div class="card ht-card" id="hundredThanksSection">
     <div class="section-title" style="margin-bottom:2px;">💯 100감사</div>
-    <p class="section-desc">감사한 일을 하나씩 적어 100가지를 채워 보세요. 기도 제목의 감사나 감사 목록에서도 보낼 수 있어요.</p>
+    <p class="section-desc">감사한 일을 하나씩 적어 100가지를 채워 보세요. 목록 순서는 화살표로 바꿀 수 있고, 감사의 영역은 10개까지 적을 수 있어요. 기도 제목의 감사나 감사 목록에서도 보낼 수 있어요.</p>
+    ${renderThanksCategoryBoard("hundred")}
     <div class="ht-rounds">${roundsHtml}</div>
     <div class="ht-progress" id="htProgress">
       <b>${prog.count} / 100</b>
@@ -6914,10 +7001,11 @@ function renderHundredThanks(){
 }
 function openGratitudeModal(id){
   const existing = id ? state.gratitudes.find(g=>g.id===id) : null;
-  const g = existing || {id:uid(), date:dstr(TODAY), content:""};
+  const g = existing || {id:uid(), date:dstr(TODAY), content:"", category:""};
   document.getElementById("modalBody").innerHTML = `
     <div class="modal-head"><h3>${existing?"감사 편집":"감사 추가"}</h3><button class="close-x" id="modalClose">✕</button></div>
     <div class="field"><label>날짜</label><input type="date" id="gr_date" value="${g.date||""}"></div>
+    <div class="field"><label>감사의 영역</label><select id="gr_category">${thanksCategoryOptions(g.category, "영역 없음")}</select></div>
     <div class="field">
       <div class="field-label-row"><label>감사한 일</label><button type="button" class="mic-btn" data-mic="gr_content">🎙️ 음성 입력</button></div>
       <textarea id="gr_content" placeholder="오늘 감사한 일을 자유롭게 적어보세요" style="min-height:120px;">${escapeHtml(g.content||"")}</textarea>
@@ -6931,7 +7019,7 @@ function openGratitudeModal(id){
     const content = document.getElementById("gr_content").value.trim();
     if(!content){ showToast("감사한 일을 입력해 주세요."); return; }
     const before = snapshotGamify();
-    const record = { id: g.id, date: document.getElementById("gr_date").value, content };
+    const record = { id: g.id, date: document.getElementById("gr_date").value, content, category: thanksCategoryOf(document.getElementById("gr_category") && document.getElementById("gr_category").value) };
     const idx = state.gratitudes.findIndex(x=>x.id===g.id);
     if(idx>=0) state.gratitudes[idx]=record; else state.gratitudes.push(record);
     persist("gratitudes");
@@ -6963,7 +7051,52 @@ function bindPrayer(){
   }));
   document.querySelectorAll("[data-ht-from-prayer]").forEach(b=>b.addEventListener("click",()=>sendPrayerThanksToHundred(b.dataset.htFromPrayer)));
   document.querySelectorAll("[data-ht-from-gratitude]").forEach(b=>b.addEventListener("click",()=>sendGratitudeToHundred(b.dataset.htFromGratitude)));
+  bindThanksCategories();
   bindHundredThanks();
+}
+function saveThanksPack(next){
+  state.hundredThanks = next;
+  saveHundredThanks();
+  renderAll();
+}
+function addThanksCategoryFrom(inputId){
+  if(typeof HundredThanks==="undefined") return;
+  const input = document.getElementById(inputId);
+  const result = HundredThanks.addCategory(state.hundredThanks, input ? input.value : "", Date.now());
+  if(result.status==="empty"){ showToast("영역 이름을 입력해 주세요."); return; }
+  if(result.status==="duplicate"){ showToast("이미 있는 영역이에요."); return; }
+  if(result.status==="full"){ showToast("영역은 10개까지 적을 수 있어요."); return; }
+  if(result.status!=="ok"){ showToast("영역을 추가하지 못했어요."); return; }
+  if(input) input.value = "";
+  saveThanksPack(result.data);
+}
+function bindThanksCategories(){
+  if(typeof HundredThanks==="undefined") return;
+  document.querySelectorAll("[data-ht-cat-filter]").forEach(b=>b.addEventListener("click",()=>{
+    ui.htCatFilter = b.dataset.htCatFilter || "all";
+    renderAll();
+  }));
+  document.querySelectorAll("[data-gr-cat-filter]").forEach(b=>b.addEventListener("click",()=>{
+    ui.grCatFilter = b.dataset.grCatFilter || "all";
+    renderAll();
+  }));
+  const htAdd = document.getElementById("htAddCategory");
+  if(htAdd) htAdd.addEventListener("click",()=>addThanksCategoryFrom("htNewCategory"));
+  const grAdd = document.getElementById("grAddCategory");
+  if(grAdd) grAdd.addEventListener("click",()=>addThanksCategoryFrom("grNewCategory"));
+  bindImeSafeEnter(document.getElementById("htNewCategory"), ()=>addThanksCategoryFrom("htNewCategory"));
+  bindImeSafeEnter(document.getElementById("grNewCategory"), ()=>addThanksCategoryFrom("grNewCategory"));
+  document.querySelectorAll("[data-ht-cat-del]").forEach(b=>b.addEventListener("click",()=>{
+    const name = b.dataset.htCatDel;
+    if(!confirm(`"${name}" 영역을 지울까요? 이 영역으로 적어 둔 감사는 영역 없음으로 바뀌어요.`)) return;
+    const result = HundredThanks.removeCategory(state.hundredThanks, name, Date.now());
+    if(result.status!=="ok"){ showToast("영역을 지우지 못했어요."); return; }
+    state.gratitudes = state.gratitudes.map(g=> thanksCategoryOf(g && g.category)===name ? Object.assign({}, g, {category:""}) : g);
+    persist("gratitudes");
+    if(ui.htCatFilter===name) ui.htCatFilter = "all";
+    if(ui.grCatFilter===name) ui.grCatFilter = "all";
+    saveThanksPack(result.data);
+  }));
 }
 function jumpToHundredThanks(){
   ui.tab = "prayer";
@@ -7069,7 +7202,7 @@ function sendPrayerThanksToHundred(id){
 function sendGratitudeToHundred(id){
   const g = state.gratitudes.find(x=>x.id===id);
   if(!g || !String(g.content||"").trim()){ showToast("보낼 감사 내용이 없어요."); return; }
-  sendLinesToHundred(g.content, { source:"gratitude", sourceId:g.id, sourceTitle:"", date:g.date||dstr(TODAY) }, "감사 목록 보내기");
+  sendLinesToHundred(g.content, { source:"gratitude", sourceId:g.id, sourceTitle: thanksCategoryOf(g.category) || "", date:g.date||dstr(TODAY), category: thanksCategoryOf(g.category) }, "감사 목록 보내기");
 }
 function bindHundredThanks(){
   if(typeof HundredThanks==="undefined") return;
@@ -7096,7 +7229,8 @@ function bindHundredThanks(){
       return;
     }
     if(!ensureHundredThanksRoom(1)) return;
-    const result = HundredThanks.addItem(state.hundredThanks, { text, source:"direct", date:dstr(TODAY) }, Date.now());
+    const catEl = document.getElementById("htNewCatSelect");
+    const result = HundredThanks.addItem(state.hundredThanks, { text, source:"direct", date:dstr(TODAY), category: catEl ? catEl.value : "" }, Date.now());
     if(result.status==="duplicate"){ toastHundredThanks("이미 100감사에 있어요"); return; }
     if(result.status!=="ok"){ showToast("100감사에 담지 못했어요."); return; }
     htAddLock = true;
@@ -7131,7 +7265,9 @@ function bindHundredThanks(){
     if(result.status==="empty"){ showToast("감사한 일을 입력해 주세요."); return; }
     if(result.status==="duplicate"){ toastHundredThanks("이미 100감사에 있어요"); return; }
     if(result.status!=="ok"){ showToast("수정하지 못했어요."); return; }
-    state.hundredThanks = result.data;
+    const catEl = document.getElementById("htEditCategory");
+    const tagged = HundredThanks.setItemCategory(result.data, b.dataset.htSave, catEl ? catEl.value : "", Date.now());
+    state.hundredThanks = tagged.status==="ok" ? tagged.data : result.data;
     ui.htEditId = null;
     saveHundredThanks();
     renderAll();
@@ -7142,6 +7278,16 @@ function bindHundredThanks(){
     ui.htEditId = null;
     saveHundredThanks();
     renderAll();
+  }));
+  document.querySelectorAll("[data-ht-up]").forEach(b=>b.addEventListener("click",()=>{
+    const result = HundredThanks.moveItem(state.hundredThanks, b.dataset.htUp, -1, Date.now());
+    if(result.status!=="ok") return;
+    saveThanksPack(result.data);
+  }));
+  document.querySelectorAll("[data-ht-down]").forEach(b=>b.addEventListener("click",()=>{
+    const result = HundredThanks.moveItem(state.hundredThanks, b.dataset.htDown, 1, Date.now());
+    if(result.status!=="ok") return;
+    saveThanksPack(result.data);
   }));
   const nextBtn = document.getElementById("htNextRound");
   if(nextBtn) nextBtn.addEventListener("click",()=>{
@@ -7503,7 +7649,8 @@ function hundredThanksEntryHTML(item){
   if(!text) return "";
   const num = item.number ? `${item.round}회차 ${item.number}` : "";
   const date = item.date ? fmtDateKor(item.date) : "";
-  return `<div class="booklet-entry-date">${escapeHtml(num)}</div>${bookletRow("감사", text)}${date?bookletRow("적은 날", date):""}`;
+  const cat = item.category ? bookletRow("영역", item.category) : "";
+  return `<div class="booklet-entry-date">${escapeHtml(num)}</div>${bookletRow("감사", text)}${cat}${date?bookletRow("적은 날", date):""}`;
 }
 function journalEntryHTML(e){
   const qtVerse = (typeof BookletNote!=="undefined")
