@@ -145,7 +145,9 @@ assert.match(html, /function stopTTS\(\)\{[\s\S]*?ttsGen\+\+;[\s\S]*?clearTtsTim
 assert.match(html, /function pauseTTS\(\)/);
 assert.match(html, /function resumeTTS\(\)/);
 const sw = readFileSync(path.join(root, "sw.js"), "utf8");
-assert.match(sw, /deungbul-cache-v41/);
+assert.match(sw, /deungbul-cache-v43/);
+assert.doesNotMatch(sw, /deungbul-cache-v42/);
+assert.doesNotMatch(sw, /deungbul-cache-v41/);
 assert.doesNotMatch(sw, /deungbul-cache-v40/);
 assert.doesNotMatch(sw, /deungbul-cache-v39/);
 assert.doesNotMatch(sw, /deungbul-cache-v36/);

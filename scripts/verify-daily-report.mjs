@@ -121,10 +121,41 @@ assert.match(text, /2027년 1월 2일/);
 assert.match(text, /성경 본문에 머문 시간/);
 assert.match(text, /창세기 1장/);
 assert.match(text, /요한복음 3장/);
-assert.match(text, /암송 시험: 2회/);
-assert.match(text, /기도제목: 1건/);
+assert.match(text, /암송 체크·시험: 체크 0회 · 시험 2회/);
+assert.match(text, /기도제목·응답: 제목 1건 · 응답 1건/);
+assert.doesNotMatch(text, /기능이 더해진 뒤부터/);
+assert.doesNotMatch(text, /기록 시작 이후/);
 assert.doesNotMatch(text, /태초에 하나님이 천지를 창조하시니라/);
 assert.equal(Report.containsVerseLeak(text, ["태초에 하나님이 천지를 창조하시니라"]), false);
+assert.equal(Report.defaultShareInclude().includeZeros, false);
+
+const sparse = {
+  date: "2027-01-02",
+  dwellMs: 0,
+  chaptersOpened: [],
+  planChapters: [{ book: "창세기", chapter: 1 }],
+  reciteChecks: 0,
+  reciteTests: 0,
+  reciteAvgScore: 0,
+  journalCount: 0,
+  prayersWritten: 0,
+  prayersAnswered: 0,
+  gratitudeCount: 0,
+  hundredThanksCount: 0,
+  fellowshipCount: 0,
+  todosDone: 0,
+  points: 5,
+  memo: ""
+};
+const sparseText = Report.formatShareText(sparse, Report.defaultShareInclude());
+assert.match(sparseText, /성경읽기표 완료: 1장/);
+assert.match(sparseText, /오늘 포인트: 5P/);
+assert.doesNotMatch(sparseText, /0건/);
+assert.doesNotMatch(sparseText, /0회/);
+assert.doesNotMatch(sparseText, /0분/);
+const withZeros = Report.formatShareText(sparse, Object.assign(Report.defaultShareInclude(), { includeZeros: true }));
+assert.match(withZeros, /묵상노트: 0건/);
+assert.match(withZeros, /성경 본문에 머문 시간: 0분/);
 
 const xss = Report.setMemo({}, "2027-01-02", "<script>alert(1)</script>", 40);
 assert.equal(xss["2027-01-02"].memo.includes("<script>"), true);
@@ -144,8 +175,13 @@ assert.match(html, /📊 일일 보고서/);
 assert.match(html, /DailyReport\.onChapterOpen/);
 assert.match(html, /DailyReport\.onReciteCheck/);
 assert.match(html, /activityLog/);
-assert.match(sw, /deungbul-cache-v41/);
-assert.doesNotMatch(sw, /deungbul-cache-v40/);
+assert.match(sw, /deungbul-cache-v43/);
+assert.doesNotMatch(sw, /deungbul-cache-v42/);
+assert.doesNotMatch(sw, /deungbul-cache-v41/);
+const reportJs = readFileSync(path.join(root, "daily-report.js"), "utf8");
+assert.match(reportJs, /0건 항목도 포함/);
+assert.match(reportJs, /이 기능 이후부터 기록/);
+assert.doesNotMatch(reportJs, /기능이 더해진 뒤부터 기록돼요/);
 assert.match(sw, /\.\/daily-report\.js/);
 assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다/);
 
@@ -362,9 +398,9 @@ try {
     };
   })()`);
   assert.equal(png.width, 720);
-  assert.ok(png.height >= 1000);
+  assert.ok(png.height > 280 && png.height < 980, "canvas height should fit the card content");
   await delay(300);
-  await evaluate(`(() => {
+  const pngAfter = await evaluate(`(() => {
     DailyReport.close();
     const canvas = DailyReport.drawReportCard(
       DailyReport.aggregateDay(state, dstr(TODAY), state.activityLog),
@@ -377,9 +413,16 @@ try {
     const toastEl = document.getElementById("toast");
     if (toastEl) toastEl.style.display = "none";
     document.body.appendChild(canvas);
-    return true;
+    return canvas.toDataURL("image/png");
   })()`);
-  await saveShot(send, "daily-report-png.png");
+  if (typeof pngAfter === "string" && pngAfter.startsWith("data:image/png;base64,")) {
+    const dir = "/opt/cursor/artifacts";
+    await mkdir(dir, { recursive: true });
+    const buf = Buffer.from(pngAfter.split(",")[1], "base64");
+    await writeFile(path.join(dir, "daily-report-png-after.png"), buf);
+    await writeFile(path.join(dir, "daily-report-png.png"), buf);
+    console.log("screenshot:", path.join(dir, "daily-report-png-after.png"));
+  }
 
   const noisy = errors.filter((line) => !/firebase|Failed to load resource|net::ERR_/i.test(line));
   assert.deepEqual(noisy, [], "console errors:\n" + noisy.join("\n"));
