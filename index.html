@@ -3022,6 +3022,7 @@ let ttsState = { queue:[], idx:0, playing:false, paused:false, phase:"idle", btn
 let ttsSpeed = 1;
 let ttsGen = 0;
 let ttsTimers = [];
+let ttsKeepAliveId = null;
 let chapterViewSeq = 0;
 const TTS_ANNOUNCE_PAUSE_MS = 380;
 const TTS_CHAPTER_PAUSE_MS = 700;
@@ -3070,6 +3071,23 @@ function clearTtsTimers(){
   ttsTimers.forEach(id=>clearTimeout(id));
   ttsTimers = [];
 }
+function stopTtsKeepAlive(){
+  if(ttsKeepAliveId){
+    clearInterval(ttsKeepAliveId);
+    ttsKeepAliveId = null;
+  }
+}
+function startTtsKeepAlive(){
+  stopTtsKeepAlive();
+  const every = typeof TTS_KEEPALIVE_MS==="number" ? TTS_KEEPALIVE_MS : 10000;
+  // 크롬이 긴 발화를 끊지 않게 resume만 다시 걸어 줍니다. pause()/resume()로 단어를 자르지 않아요.
+  ttsKeepAliveId = setInterval(()=>{
+    if(!ttsState.playing || ttsState.phase!=="speaking") return;
+    try{
+      if("speechSynthesis" in window && speechSynthesis.speaking) speechSynthesis.resume();
+    }catch(e){}
+  }, every);
+}
 function syncTtsButtons(){
   const btn = ttsState.btn;
   const stopBtn = ttsState.stopBtn;
@@ -3099,7 +3117,7 @@ function buildReadQueue(bookName, startChapter){
     if(!raw || !raw.trim()) break;
     queue.push({type:"announce", text: first ? `${bookName} ${ch}장` : `${ch}장`, pauseMs: TTS_ANNOUNCE_PAUSE_MS});
     const cleaned = stripVerseNumbersForTTS(raw);
-    // 화면에 보이는 본문은 바꾸지 않아요. 음성으로 넘기는 조각만 문장·절 끝에서 나눕니다.
+    // 화면에 보이는 본문은 바꾸지 않아요. 문장이 끝날 때만 쉬고, 절이 이어지면 붙여 읽어요.
     splitTextForSpeech(cleaned).forEach(chunk=>{
       queue.push({type:"verse", text: chunk.text, pauseMs: chunk.pauseMs});
     });
@@ -3111,6 +3129,7 @@ function buildReadQueue(bookName, startChapter){
 }
 function finishTtsPlayback(){
   clearTtsTimers();
+  stopTtsKeepAlive();
   ttsState.playing = false;
   ttsState.paused = false;
   ttsState.phase = "idle";
@@ -3158,7 +3177,7 @@ function playNextTTS(){
 }
 function speakTtsItem(gen, item){
   ttsState.phase = "speaking";
-  const pauseAfter = item.pauseMs != null ? item.pauseMs : (typeof TTS_SENTENCE_PAUSE_MS==="number" ? TTS_SENTENCE_PAUSE_MS : 500);
+  const pauseAfter = item.pauseMs != null ? item.pauseMs : (typeof TTS_SENTENCE_PAUSE_MS==="number" ? TTS_SENTENCE_PAUSE_MS : 400);
   const after = ()=>{
     ttsState.idx++;
     playNextTTS();
@@ -3169,6 +3188,7 @@ function speakTtsItem(gen, item){
     if(settled || gen!==ttsGen || !ttsState.playing) return;
     settled = true;
     clearTtsTimers();
+    stopTtsKeepAlive();
     if(ttsState.paused){
       ttsState.phase = "gap";
       ttsState.gapLeft = Math.round(ttsScaledPause(pauseAfter));
@@ -3203,7 +3223,9 @@ function speakTtsItem(gen, item){
   };
   const armWatchdog = ()=>{
     const n = [...String(item.text)].length;
-    const ms = Math.min(25000, 4000 + n * 350);
+    const speed = Number(ttsSpeed) > 0 ? Number(ttsSpeed) : 1;
+    // 느린 속도에서도 문장 중간에 끊기지 않게, 글자 수에 맞춰 넉넉히 기다립니다.
+    const ms = Math.round((10000 + n * 320) / Math.min(speed, 1));
     ttsLater(()=>{
       if(settled || gen!==ttsGen || !ttsState.playing || ttsState.paused) return;
       if(ttsState.phase!=="speaking") return;
@@ -3211,8 +3233,12 @@ function speakTtsItem(gen, item){
       finish();
     }, ms);
   };
-  ttsState.rearmWatchdog = armWatchdog;
+  ttsState.rearmWatchdog = ()=>{
+    armWatchdog();
+    startTtsKeepAlive();
+  };
   armWatchdog();
+  startTtsKeepAlive();
   const launch = ()=>{
     if(settled || gen!==ttsGen || !ttsState.playing) return;
     if(ttsState.paused){
@@ -3254,6 +3280,7 @@ function resumeTTS(){
     return;
   }
   if(typeof ttsState.rearmWatchdog==="function") ttsState.rearmWatchdog();
+  else startTtsKeepAlive();
 }
 async function toggleTTS(bookName, chapterNum, btn){
   if(!("speechSynthesis" in window)){ showToast("이 브라우저는 음성 읽기를 지원하지 않아요."); return; }
@@ -3286,6 +3313,7 @@ async function toggleTTS(bookName, chapterNum, btn){
 function stopTTS(){
   ttsGen++;
   clearTtsTimers();
+  stopTtsKeepAlive();
   ttsState.playing = false;
   ttsState.paused = false;
   ttsState.phase = "idle";

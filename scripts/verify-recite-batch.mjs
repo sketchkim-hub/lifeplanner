@@ -38,11 +38,14 @@ assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공
 assert.doesNotMatch(html, /id="gradeBtn"/);
 assert.doesNotMatch(html, /id="gradeAudioBtn"/);
 assert.doesNotMatch(html, /id="transcriptBox"/);
-assert.match(sw, /deungbul-cache-v43/);
+assert.match(sw, /deungbul-cache-v44/);
+assert.doesNotMatch(sw, /deungbul-cache-v43/);
 assert.doesNotMatch(sw, /deungbul-cache-v42/);
 assert.doesNotMatch(sw, /deungbul-cache-v41/);
 assert.doesNotMatch(sw, /deungbul-cache-v40/);
 assert.doesNotMatch(sw, /deungbul-cache-v39/);
+assert.doesNotMatch(sw, /deungbul-cache-v41/);
+assert.doesNotMatch(sw, /deungbul-cache-v40/);
 assert.doesNotMatch(sw, /deungbul-cache-v36/);
 assert.doesNotMatch(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v34/);
