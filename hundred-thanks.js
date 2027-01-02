@@ -17,8 +17,6 @@
   const ROUND_SIZE = 100;
   const MAX_ITEM = 300;
   const MAX_ROUNDS = 40;
-  const MAX_CATEGORIES = 10;
-  const MAX_CATEGORY = 24;
   const SOURCES = { direct: true, prayer: true, gratitude: true };
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -50,40 +48,6 @@
 
   function dupKey(text) {
     return cleanText(text).toLowerCase();
-  }
-
-  function cleanCategory(name) {
-    if (typeof name !== "string") return "";
-    const body = name.replace(/\s+/g, " ").trim();
-    if (!body) return "";
-    return body.length > MAX_CATEGORY ? body.slice(0, MAX_CATEGORY) : body;
-  }
-
-  function categoryKey(name) {
-    return cleanCategory(name).toLowerCase();
-  }
-
-  function normalizeCategories(raw) {
-    const out = [];
-    const seen = {};
-    if (!Array.isArray(raw)) return out;
-    raw.forEach((name) => {
-      if (out.length >= MAX_CATEGORIES) return;
-      const value = cleanCategory(name);
-      if (!value) return;
-      const key = categoryKey(value);
-      if (seen[key]) return;
-      seen[key] = true;
-      out.push(value);
-    });
-    return out;
-  }
-
-  function matchCategory(categories, name) {
-    const key = categoryKey(name);
-    if (!key) return "";
-    const list = Array.isArray(categories) ? categories : [];
-    return list.find((item) => categoryKey(item) === key) || "";
   }
 
   function cleanDate(date) {
@@ -125,7 +89,7 @@
     return out;
   }
 
-  function normalizeItem(raw, categories) {
+  function normalizeItem(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const id = cleanId(raw.id);
     const text = cleanText(raw.text);
@@ -139,19 +103,18 @@
       addedAt: finiteNumber(raw.addedAt),
       source: source,
       sourceId: sourceId,
-      sourceTitle: typeof raw.sourceTitle === "string" ? cleanText(raw.sourceTitle).slice(0, 80) : "",
-      category: matchCategory(categories, raw.category)
+      sourceTitle: typeof raw.sourceTitle === "string" ? cleanText(raw.sourceTitle).slice(0, 80) : ""
     };
   }
 
-  function normalizeItems(raw, categories) {
+  function normalizeItems(raw) {
     const out = [];
     const seenId = {};
     const seenText = {};
     if (!Array.isArray(raw)) return out;
     raw.forEach((row) => {
       if (out.length >= ROUND_SIZE) return;
-      const item = normalizeItem(row, categories);
+      const item = normalizeItem(row);
       if (!item || seenId[item.id]) return;
       const key = dupKey(item.text);
       if (seenText[key]) return;
@@ -174,11 +137,11 @@
     };
   }
 
-  function normalizeRound(raw, fallbackN, categories) {
+  function normalizeRound(raw, fallbackN) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const nRaw = Number(raw.n);
     const n = Number.isInteger(nRaw) && nRaw > 0 ? nRaw : fallbackN;
-    const items = normalizeItems(raw.items, categories);
+    const items = normalizeItems(raw.items);
     const completedAt = items.length >= ROUND_SIZE ? (finiteNumber(raw.completedAt) || finiteNumber(raw.updatedAt)) : 0;
     return {
       id: cleanId(raw.id) || ("r" + n),
@@ -190,18 +153,17 @@
   }
 
   function emptyData() {
-    return { rounds: [emptyRound(1, 0)], current: 1, categories: [] };
+    return { rounds: [emptyRound(1, 0)], current: 1 };
   }
 
   function normalize(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return emptyData();
-    const categories = normalizeCategories(raw.categories);
     const rounds = [];
     const seenN = {};
     const src = Array.isArray(raw.rounds) ? raw.rounds : [];
     src.forEach((row, i) => {
       if (rounds.length >= MAX_ROUNDS) return;
-      const round = normalizeRound(row, i + 1, categories);
+      const round = normalizeRound(row, i + 1);
       if (!round || seenN[round.n]) return;
       seenN[round.n] = true;
       rounds.push(round);
@@ -211,7 +173,7 @@
     let current = Number(raw.current);
     if (!Number.isInteger(current) || current < 1) current = rounds[rounds.length - 1].n;
     if (!rounds.some((r) => r.n === current)) current = rounds[rounds.length - 1].n;
-    return { rounds: rounds, current: current, categories: categories };
+    return { rounds: rounds, current: current };
   }
 
   function clone(data) {
@@ -252,7 +214,7 @@
   function writeRound(data, round, nowMs) {
     const pack = clone(data);
     const idx = pack.rounds.findIndex((r) => r.n === round.n);
-    const next = normalizeRound(round, round.n, pack.categories);
+    const next = normalizeRound(round, round.n);
     next.updatedAt = finiteNumber(nowMs) || Date.now();
     if (next.items.length >= ROUND_SIZE && !next.completedAt) next.completedAt = next.updatedAt;
     if (next.items.length < ROUND_SIZE) next.completedAt = 0;
@@ -277,9 +239,8 @@
       addedAt: now,
       source: raw && raw.source,
       sourceId: raw && raw.sourceId,
-      sourceTitle: raw && raw.sourceTitle,
-      category: raw && raw.category
-    }, pack.categories);
+      sourceTitle: raw && raw.sourceTitle
+    });
     if (!item) return { data: pack, status: "empty", item: null };
     round.items.push(item);
     return { data: writeRound(pack, round, now), status: "ok", item: item };
@@ -326,74 +287,6 @@
     return writeRound(pack, round, nowMs);
   }
 
-  function moveItem(data, itemId, delta, nowMs) {
-    const pack = clone(data);
-    const round = currentRound(pack);
-    const id = cleanId(itemId);
-    const step = Number(delta);
-    if (!id || !Number.isInteger(step) || !step) return { data: pack, status: "missing" };
-    const idx = round.items.findIndex((item) => item.id === id);
-    if (idx < 0) return { data: pack, status: "missing" };
-    const next = idx + step;
-    if (next < 0 || next >= round.items.length) return { data: pack, status: "edge" };
-    const swap = round.items[idx];
-    round.items[idx] = round.items[next];
-    round.items[next] = swap;
-    return { data: writeRound(pack, round, nowMs), status: "ok" };
-  }
-
-  function setItemCategory(data, itemId, category, nowMs) {
-    const pack = clone(data);
-    const round = currentRound(pack);
-    const id = cleanId(itemId);
-    if (!id) return { data: pack, status: "missing" };
-    const idx = round.items.findIndex((item) => item.id === id);
-    if (idx < 0) return { data: pack, status: "missing" };
-    const next = matchCategory(pack.categories, category);
-    if (cleanCategory(category) && !next) return { data: pack, status: "unknown" };
-    round.items[idx] = Object.assign({}, round.items[idx], { category: next });
-    return { data: writeRound(pack, round, nowMs), status: "ok" };
-  }
-
-  function addCategory(data, name, nowMs) {
-    const pack = clone(data);
-    const value = cleanCategory(name);
-    if (!value) return { data: pack, status: "empty" };
-    if (matchCategory(pack.categories, value)) return { data: pack, status: "duplicate" };
-    if (pack.categories.length >= MAX_CATEGORIES) return { data: pack, status: "full" };
-    pack.categories.push(value);
-    const round = currentRound(pack);
-    return { data: writeRound(pack, round, nowMs), status: "ok", category: value };
-  }
-
-  function renameCategory(data, oldName, newName, nowMs) {
-    const pack = clone(data);
-    const from = matchCategory(pack.categories, oldName);
-    const to = cleanCategory(newName);
-    if (!from) return { data: pack, status: "missing" };
-    if (!to) return { data: pack, status: "empty" };
-    const clash = matchCategory(pack.categories, to);
-    if (clash && categoryKey(clash) !== categoryKey(from)) return { data: pack, status: "duplicate" };
-    pack.categories = pack.categories.map((name) => categoryKey(name) === categoryKey(from) ? to : name);
-    pack.rounds.forEach((round) => {
-      round.items = round.items.map((item) => item.category === from ? Object.assign({}, item, { category: to }) : item);
-    });
-    const round = currentRound(pack);
-    return { data: writeRound(pack, round, nowMs), status: "ok", category: to };
-  }
-
-  function removeCategory(data, name, nowMs) {
-    const pack = clone(data);
-    const value = matchCategory(pack.categories, name);
-    if (!value) return { data: pack, status: "missing" };
-    pack.categories = pack.categories.filter((item) => item !== value);
-    pack.rounds.forEach((round) => {
-      round.items = round.items.map((item) => item.category === value ? Object.assign({}, item, { category: "" }) : item);
-    });
-    const round = currentRound(pack);
-    return { data: writeRound(pack, round, nowMs), status: "ok" };
-  }
-
   function startNextRound(data, nowMs) {
     const pack = clone(data);
     const round = currentRound(pack);
@@ -423,8 +316,7 @@
           number: i + 1,
           text: item.text,
           date: item.date,
-          source: item.source,
-          category: item.category || ""
+          source: item.source
         });
       });
     });
@@ -434,7 +326,7 @@
   function sameItem(a, b) {
     return a && b && a.id === b.id && a.text === b.text && a.date === b.date
       && a.addedAt === b.addedAt && a.source === b.source && a.sourceId === b.sourceId
-      && a.sourceTitle === b.sourceTitle && (a.category || "") === (b.category || "");
+      && a.sourceTitle === b.sourceTitle;
   }
 
   function sameRound(a, b) {
@@ -447,15 +339,12 @@
     const left = normalize(a);
     const right = normalize(b);
     if (left.current !== right.current || left.rounds.length !== right.rounds.length) return false;
-    if (left.categories.length !== right.categories.length) return false;
-    if (!left.categories.every((name, i) => name === right.categories[i])) return false;
     return left.rounds.every((round, i) => sameRound(round, right.rounds[i]));
   }
 
   function isEmpty(data) {
     const pack = normalize(data);
-    return pack.rounds.length === 1 && pack.rounds[0].items.length === 0 && pack.current === 1
-      && pack.categories.length === 0;
+    return pack.rounds.length === 1 && pack.rounds[0].items.length === 0 && pack.current === 1;
   }
 
   function pick(remoteData, remoteAt, localData, localAt, nowMs) {
@@ -549,10 +438,7 @@
     ROUND_SIZE,
     MAX_ITEM,
     MAX_ROUNDS,
-    MAX_CATEGORIES,
-    MAX_CATEGORY,
     cleanText,
-    cleanCategory,
     splitLines,
     sourceLabel,
     todayStamp,
@@ -566,11 +452,6 @@
     addItems,
     updateItem,
     removeItem,
-    moveItem,
-    setItemCategory,
-    addCategory,
-    renameCategory,
-    removeCategory,
     startNextRound,
     bookletItems,
     pick,

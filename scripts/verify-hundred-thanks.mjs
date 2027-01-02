@@ -23,8 +23,6 @@ assert.equal(Thanks.STORAGE_KEY, "lp_hundred_thanks");
 assert.equal(Thanks.GUEST_ID, "guest");
 assert.equal(Thanks.ROUND_SIZE, 100);
 assert.equal(Thanks.MAX_ITEM, 300);
-assert.equal(Thanks.MAX_CATEGORIES, 10);
-assert.equal(Thanks.MAX_CATEGORY, 24);
 
 assert.deepEqual(Thanks.splitLines("첫째\n\n둘째\n첫째"), ["첫째", "둘째"]);
 assert.equal(Thanks.sourceLabel("prayer"), "기도제목");
@@ -104,35 +102,6 @@ const booklet = Thanks.bookletItems(full, (date) => date === "2027-01-02");
 assert.equal(booklet.length, 100);
 assert.equal(booklet[0].number, 1);
 assert.equal(booklet[99].number, 100);
-
-let ordered = Thanks.emptyData();
-ordered = Thanks.addItem(ordered, { text: "하나", date: "2027-01-02" }, 4000).data;
-ordered = Thanks.addItem(ordered, { text: "둘", date: "2027-01-02" }, 4001).data;
-ordered = Thanks.addItem(ordered, { text: "셋", date: "2027-01-02" }, 4002).data;
-const moved = Thanks.moveItem(ordered, ordered.rounds[0].items[2].id, -1, 4003);
-assert.equal(moved.status, "ok");
-assert.deepEqual(Thanks.currentRound(moved.data).items.map((item) => item.text), ["하나", "셋", "둘"]);
-const movedUp = Thanks.moveItem(moved.data, moved.data.rounds[0].items[1].id, -1, 4004);
-assert.deepEqual(Thanks.currentRound(movedUp.data).items.map((item) => item.text), ["셋", "하나", "둘"]);
-assert.equal(Thanks.moveItem(movedUp.data, movedUp.data.rounds[0].items[0].id, -1, 4005).status, "edge");
-
-let cats = Thanks.emptyData();
-for (let i = 1; i <= 10; i++) {
-  const row = Thanks.addCategory(cats, "영역" + i, 4100 + i);
-  assert.equal(row.status, "ok");
-  cats = row.data;
-}
-assert.equal(cats.categories.length, 10);
-assert.equal(Thanks.addCategory(cats, "열하나", 4200).status, "full");
-assert.equal(Thanks.addCategory(cats, "영역1", 4201).status, "duplicate");
-cats = Thanks.addItem(cats, { text: "가족 저녁", category: "영역2", date: "2027-01-02" }, 4202).data;
-assert.equal(Thanks.currentRound(cats).items[0].category, "영역2");
-cats = Thanks.renameCategory(cats, "영역2", "가족", 4203).data;
-assert.equal(cats.categories[1], "가족");
-assert.equal(Thanks.currentRound(cats).items[0].category, "가족");
-cats = Thanks.removeCategory(cats, "가족", 4204).data;
-assert.equal(cats.categories.includes("가족"), false);
-assert.equal(Thanks.currentRound(cats).items[0].category, "");
 
 assert.deepEqual(Thanks.normalize({
   rounds: [{ n: 1, items: [{ id: "ok", text: " 남김 ", date: "2027-01-02", source: "direct" }, { id: "bad id", text: "버림" }] }],
@@ -215,10 +184,6 @@ assert.match(html, /HundredThanks\.pick/);
 assert.match(html, /id="hundredThanksSection"|hundredThanksSection/);
 assert.match(html, /ebk_incHundredThanks/);
 assert.match(html, /function hundredThanksEntryHTML/);
-assert.match(html, /data-ht-up/);
-assert.match(html, /감사의 영역/);
-assert.match(html, /HundredThanks\.moveItem/);
-assert.match(html, /HundredThanks\.addCategory/);
 assert.match(html, /bookletText\(item && item\.text\)/);
 assert.match(sw, /deungbul-cache-v39/);
 assert.doesNotMatch(sw, /deungbul-cache-v38/);
@@ -435,30 +400,6 @@ try {
   })()`);
   assert.match(listed.progress, /2 \/ 100/);
   assert.deepEqual(listed.texts, ["따뜻한 차 한 잔", xss]);
-
-  await evaluate(`document.querySelector("[data-ht-down]").click()`);
-  const reordered = await evaluate(`[...document.querySelectorAll(".ht-text")].map((el) => el.textContent)`);
-  assert.deepEqual(reordered, [xss, "따뜻한 차 한 잔"]);
-  await evaluate(`(() => {
-    const ups = [...document.querySelectorAll("[data-ht-up]")];
-    const enabled = ups.find((el) => !el.disabled);
-    if (enabled) enabled.click();
-    return true;
-  })()`);
-  const restoredOrder = await evaluate(`[...document.querySelectorAll(".ht-text")].map((el) => el.textContent)`);
-  assert.deepEqual(restoredOrder, ["따뜻한 차 한 잔", xss]);
-
-  await evaluate(`(() => {
-    document.getElementById("htNewCategory").value = "가족";
-    document.getElementById("htAddCategory").click();
-    return true;
-  })()`);
-  const catAdded = await evaluate(`({
-    cats: HundredThanks.normalize(state.hundredThanks).categories,
-    chips: [...document.querySelectorAll("#htCategoryBoard .ht-cat-chip")].map((el) => el.textContent.trim())
-  })`);
-  assert.deepEqual(catAdded.cats, ["가족"]);
-  assert.equal(catAdded.chips.some((text) => text.includes("가족")), true);
   assert.equal(listed.scripts, 0);
   assert.match(listed.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.equal(listed.html.includes("<script>alert(1)</script>"), false);
@@ -560,23 +501,6 @@ try {
   await evaluate(`document.querySelectorAll("[data-ht-del]")[0].click()`);
   const deleted = await evaluate(`document.getElementById("htProgress").innerText`);
   assert.match(deleted, /4 \/ 100/);
-
-  await evaluate(`(() => {
-    ui.prayerPane = "notes";
-    renderAll();
-    return true;
-  })()`);
-  const gratitudeCats = await evaluate(`({
-    board: !!document.getElementById("grCategoryBoard"),
-    head: document.querySelector("#grCategoryBoard .ht-cats-head") ? document.querySelector("#grCategoryBoard .ht-cats-head").textContent : ""
-  })`);
-  assert.equal(gratitudeCats.board, true);
-  assert.match(gratitudeCats.head, /1\/10/);
-  await evaluate(`(() => {
-    ui.prayerPane = "hundred";
-    renderAll();
-    return true;
-  })()`);
 
   const stored = await evaluate(`HundredThanks.readLocal(localStorage, null)`);
   assert.equal(stored.hundredThanks.rounds[0].items.some((item) => item.text === "맑은 하늘"), true);
