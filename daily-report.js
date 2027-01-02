@@ -568,6 +568,7 @@
   function defaultShareInclude() {
     const out = {};
     SHARE_ITEMS.forEach(function (item) { out[item.id] = true; });
+    out.includeZeros = false;
     return out;
   }
 
@@ -577,7 +578,12 @@
     SHARE_ITEMS.forEach(function (item) {
       if (typeof raw[item.id] === "boolean") base[item.id] = raw[item.id];
     });
+    if (typeof raw.includeZeros === "boolean") base.includeZeros = raw.includeZeros;
     return base;
+  }
+
+  function keepShareCount(count, include) {
+    return !!(include && include.includeZeros) || Number(count) > 0;
   }
 
   function chapterLines(list) {
@@ -586,8 +592,45 @@
     });
   }
 
-  function formatShareText(report, include, weekly) {
+  function shareMetrics(report, include, weekly) {
     const inc = normalizeShareInclude(include);
+    const r = report || {};
+    const rows = [];
+    function add(id, emoji, label, value, count, details) {
+      if (!inc[id] || !keepShareCount(count, inc)) return;
+      rows.push({ id: id, emoji: emoji, label: label, value: value, details: details || [] });
+    }
+    if (weekly && weekly.sum) {
+      const s = weekly.sum;
+      add("dwell", "📖", "성경 본문에 머문 시간", formatDuration(s.dwellMs), s.dwellMs);
+      add("opened", "👀", "열어 본 장", s.opened + "장", s.opened);
+      add("plan", "📚", "성경읽기표 완료", s.plan + "장", s.plan);
+      add("recite", "✅", "암송 체크·시험", "체크 " + s.reciteChecks + "회 · 시험 " + s.reciteTests + "회", s.reciteChecks + s.reciteTests);
+      add("journal", "📔", "묵상노트", s.journal + "건", s.journal);
+      add("prayer", "🙏", "기도제목·응답", "제목 " + s.prayers + "건 · 응답 " + s.answered + "건", s.prayers + s.answered);
+      add("gratitude", "🌾", "감사 목록", s.gratitude + "건", s.gratitude);
+      add("hundred", "💯", "100감사", s.hundred + "건", s.hundred);
+      add("fellowship", "🤝", "교제 기록", s.fellowship + "건", s.fellowship);
+      add("todos", "☑️", "할 일 완료", s.todos + "건", s.todos);
+      add("points", "🕯️", "포인트", s.points + "P", s.points);
+    } else {
+      add("dwell", "📖", "성경 본문에 머문 시간", formatDuration(r.dwellMs), r.dwellMs);
+      add("opened", "👀", "열어 본 장", ((r.chaptersOpened || []).length) + "장", (r.chaptersOpened || []).length, chapterLines(r.chaptersOpened));
+      add("plan", "📚", "성경읽기표 완료", ((r.planChapters || []).length) + "장", (r.planChapters || []).length, chapterLines(r.planChapters));
+      add("recite", "✅", "암송 체크·시험", "체크 " + (r.reciteChecks || 0) + "회 · 시험 " + (r.reciteTests || 0) + "회" + (r.reciteTests ? " (평균 " + r.reciteAvgScore + "점)" : ""), (r.reciteChecks || 0) + (r.reciteTests || 0));
+      add("journal", "📔", "묵상노트", (r.journalCount || 0) + "건", r.journalCount);
+      add("prayer", "🙏", "기도제목·응답", "제목 " + (r.prayersWritten || 0) + "건 · 응답 " + (r.prayersAnswered || 0) + "건", (r.prayersWritten || 0) + (r.prayersAnswered || 0));
+      add("gratitude", "🌾", "감사 목록", (r.gratitudeCount || 0) + "건", r.gratitudeCount);
+      add("hundred", "💯", "100감사", (r.hundredThanksCount || 0) + "건", r.hundredThanksCount);
+      add("fellowship", "🤝", "교제 기록", (r.fellowshipCount || 0) + "건", r.fellowshipCount);
+      add("todos", "☑️", "할 일 완료", (r.todosDone || 0) + "건", r.todosDone);
+      add("points", "🕯️", "오늘 포인트", (r.points || 0) + "P", r.points);
+      if (inc.memo && r.memo) rows.push({ id: "memo", emoji: "✏️", label: "오늘의 한 줄", value: r.memo, details: [] });
+    }
+    return rows;
+  }
+
+  function formatShareText(report, include, weekly) {
     const r = report || {};
     const lines = [];
     lines.push("📊 " + APP_TITLE + " 일일 보고서");
@@ -597,46 +640,10 @@
       lines.push(fmtDateKor(r.date));
     }
     lines.push("");
-    if (weekly && weekly.sum) {
-      const s = weekly.sum;
-      if (inc.dwell) lines.push("📖 성경 본문에 머문 시간: " + formatDuration(s.dwellMs) + " (기록 시작 이후)");
-      if (inc.opened) lines.push("👀 열어 본 장: " + s.opened + "장");
-      if (inc.plan) lines.push("📚 성경읽기표 완료: " + s.plan + "장");
-      if (inc.recite) lines.push("✅ 암송 체크 " + s.reciteChecks + "회 · 시험 " + s.reciteTests + "회");
-      if (inc.journal) lines.push("📔 묵상노트: " + s.journal + "건");
-      if (inc.prayer) lines.push("🙏 기도제목 " + s.prayers + "건 · 응답 " + s.answered + "건");
-      if (inc.gratitude) lines.push("🌾 감사 목록: " + s.gratitude + "건");
-      if (inc.hundred) lines.push("💯 100감사: " + s.hundred + "건");
-      if (inc.fellowship) lines.push("🤝 교제 기록: " + s.fellowship + "건");
-      if (inc.todos) lines.push("☑️ 할 일 완료: " + s.todos + "건");
-      if (inc.points) lines.push("🕯️ 포인트: " + s.points + "P");
-    } else {
-      if (inc.dwell) {
-        lines.push("📖 성경 본문에 머문 시간: " + formatDuration(r.dwellMs));
-        lines.push("   (이 시간은 기능이 더해진 뒤부터 기록돼요)");
-      }
-      if (inc.opened) {
-        lines.push("👀 열어 본 장: " + (r.chaptersOpened || []).length + "장");
-        chapterLines(r.chaptersOpened).forEach(function (label) { lines.push("   · " + label); });
-      }
-      if (inc.plan) {
-        lines.push("📚 성경읽기표 완료: " + (r.planChapters || []).length + "장");
-        chapterLines(r.planChapters).forEach(function (label) { lines.push("   · " + label); });
-      }
-      if (inc.recite) {
-        lines.push("✅ 암송 체크: " + (r.reciteChecks || 0) + "회");
-        const scoreBit = r.reciteTests ? " (평균 " + r.reciteAvgScore + "점)" : "";
-        lines.push("📝 암송 시험: " + (r.reciteTests || 0) + "회" + scoreBit);
-      }
-      if (inc.journal) lines.push("📔 묵상노트: " + (r.journalCount || 0) + "건");
-      if (inc.prayer) lines.push("🙏 기도제목: " + (r.prayersWritten || 0) + "건 · 응답 " + (r.prayersAnswered || 0) + "건");
-      if (inc.gratitude) lines.push("🌾 감사 목록: " + (r.gratitudeCount || 0) + "건");
-      if (inc.hundred) lines.push("💯 100감사: " + (r.hundredThanksCount || 0) + "건");
-      if (inc.fellowship) lines.push("🤝 교제 기록: " + (r.fellowshipCount || 0) + "건");
-      if (inc.todos) lines.push("☑️ 할 일 완료: " + (r.todosDone || 0) + "건");
-      if (inc.points) lines.push("🕯️ 오늘 포인트: " + (r.points || 0) + "P");
-      if (inc.memo && r.memo) lines.push("✏️ 오늘의 한 줄: " + r.memo);
-    }
+    shareMetrics(r, include, weekly).forEach(function (row) {
+      lines.push(row.emoji + " " + row.label + ": " + row.value);
+      (row.details || []).forEach(function (label) { lines.push("   · " + label); });
+    });
     lines.push("");
     lines.push(APP_TITLE + " · " + APP_SUB);
     return lines.join("\n");
@@ -943,6 +950,8 @@
       + '<input type="text" id="drMemo" maxlength="' + MAX_MEMO + '" value="' + escapeHtml(report.memo) + '" placeholder="오늘을 한 줄로 남겨 보세요">'
       + "</div>"
       + '<div class="card"><div class="section-title">공유할 항목</div><div class="dr-checks">' + checks + "</div>"
+      + '<label class="dr-check dr-zeros"><input type="checkbox" id="drIncludeZeros"'
+      + (include.includeZeros ? " checked" : "") + "> 0건 항목도 포함</label>"
       + '<div class="dr-share">'
       + '<button type="button" class="btn gold" id="drShareText">텍스트 공유</button>'
       + '<button type="button" class="btn sage" id="drShareImage">이미지 공유/저장</button>'
@@ -996,12 +1005,40 @@
     return lines;
   }
 
+  function roundRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
   function drawReportCard(report, include, weekly) {
-    const canvas = document.createElement("canvas");
     const width = 720;
-    const pad = 40;
+    const outer = 28;
+    const pad = 52;
+    const rows = shareMetrics(report, include, weekly);
+    const metricRows = rows.filter(function (row) { return row.id !== "memo"; });
+    const memoRow = rows.filter(function (row) { return row.id === "memo"; })[0];
+    const detailLines = [];
+    metricRows.forEach(function (row) {
+      (row.details || []).forEach(function (label) {
+        detailLines.push(row.label + " · " + label);
+      });
+    });
+    const gridRows = Math.ceil(metricRows.length / 2) || 0;
+    const headerH = 118;
+    const gridH = gridRows * 62;
+    const detailH = detailLines.length ? 28 + detailLines.length * 28 : 0;
+    const memoH = memoRow ? 64 : 0;
+    const footerH = 78;
+    const height = outer * 2 + headerH + gridH + detailH + memoH + footerH;
+    const canvas = document.createElement("canvas");
     canvas.width = width;
-    canvas.height = 1280;
+    canvas.height = height;
     const ctx = canvas.getContext("2d");
     const dark = document.documentElement.getAttribute("data-theme") === "dark";
     const paper = dark ? "#14181F" : "#F5F0E4";
@@ -1010,40 +1047,85 @@
     const muted = dark ? "#AEB3BE" : "#5B5A4E";
     const navy = dark ? "#DCE3F1" : "#212B42";
     const gold = dark ? "#D9AE6E" : "#8F6A2E";
+    const line = dark ? "#353D4D" : "#DED2B4";
     ctx.fillStyle = paper;
-    ctx.fillRect(0, 0, width, canvas.height);
+    ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = card;
-    ctx.fillRect(24, 24, width - 48, canvas.height - 48);
-    let y = 72;
+    roundRect(ctx, outer, outer, width - outer * 2, height - outer * 2, 22);
+    ctx.fill();
+    let y = outer + 46;
     ctx.fillStyle = navy;
     ctx.font = "700 32px 'Noto Serif KR', serif";
     ctx.fillText("일일 보고서", pad, y);
-    y += 36;
+    y += 34;
     ctx.fillStyle = gold;
     ctx.font = "500 20px 'Noto Sans KR', sans-serif";
     const heading = weekly && weekly.sum
       ? fmtDateKor(weekly.start) + " ~ " + fmtDateKor(weekly.end)
-      : fmtDateKor(report.date);
+      : fmtDateKor(report && report.date);
     ctx.fillText(heading, pad, y);
-    y += 28;
+    y += 26;
     ctx.fillStyle = muted;
-    ctx.font = "400 16px 'Noto Sans KR', sans-serif";
+    ctx.font = "400 15px 'Noto Sans KR', sans-serif";
     ctx.fillText(APP_TITLE + " · " + APP_SUB, pad, y);
     y += 28;
-    const text = formatShareText(report, include, weekly);
-    const bodyLines = text.split("\n").slice(3, -2);
-    ctx.fillStyle = ink;
-    ctx.font = "400 20px 'Noto Sans KR', sans-serif";
-    bodyLines.forEach(function (line) {
-      wrapText(ctx, line, width - pad * 2).forEach(function (part) {
-        if (y > canvas.height - 70) return;
-        ctx.fillText(part, pad, y);
-        y += 30;
-      });
+    const colW = (width - pad * 2 - 16) / 2;
+    metricRows.forEach(function (row, idx) {
+      const col = idx % 2;
+      const rowIdx = Math.floor(idx / 2);
+      const x = pad + col * (colW + 16);
+      const top = y + rowIdx * 62;
+      ctx.fillStyle = muted;
+      ctx.font = "500 14px 'Noto Sans KR', sans-serif";
+      ctx.fillText(row.emoji + " " + row.label, x, top);
+      ctx.fillStyle = ink;
+      ctx.font = "700 20px 'Noto Sans KR', sans-serif";
+      ctx.fillText(row.value, x, top + 28);
+      if (col === 1 || idx === metricRows.length - 1) {
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad, top + 42);
+        ctx.lineTo(width - pad, top + 42);
+        ctx.stroke();
+      }
     });
+    y += gridH + 8;
+    if (detailLines.length) {
+      ctx.fillStyle = muted;
+      ctx.font = "500 14px 'Noto Sans KR', sans-serif";
+      ctx.fillText("읽은 장", pad, y);
+      y += 24;
+      ctx.fillStyle = ink;
+      ctx.font = "400 18px 'Noto Sans KR', sans-serif";
+      detailLines.forEach(function (label) {
+        wrapText(ctx, "· " + label, width - pad * 2).forEach(function (part) {
+          ctx.fillText(part, pad, y);
+          y += 28;
+        });
+      });
+    }
+    if (memoRow) {
+      ctx.fillStyle = muted;
+      ctx.font = "500 14px 'Noto Sans KR', sans-serif";
+      ctx.fillText("오늘의 한 줄", pad, y + 8);
+      ctx.fillStyle = ink;
+      ctx.font = "400 18px 'Noto Sans KR', sans-serif";
+      wrapText(ctx, memoRow.value, width - pad * 2).slice(0, 2).forEach(function (part, i) {
+        ctx.fillText(part, pad, y + 34 + i * 24);
+      });
+      y += memoH;
+    }
+    const footerY = height - outer - 36;
+    ctx.strokeStyle = line;
+    ctx.beginPath();
+    ctx.moveTo(pad, footerY - 22);
+    ctx.lineTo(width - pad, footerY - 22);
+    ctx.stroke();
     ctx.fillStyle = muted;
     ctx.font = "400 14px 'Noto Sans KR', sans-serif";
-    ctx.fillText("성경 구절 본문은 넣지 않고 책과 장만 적습니다.", pad, canvas.height - 48);
+    ctx.fillText(APP_TITLE + " · " + APP_SUB, pad, footerY);
+    ctx.fillText("성경 구절 본문은 넣지 않고 책과 장만 적습니다.", pad, footerY + 20);
     return canvas;
   }
 
@@ -1127,6 +1209,11 @@
         writeShareInclude(typeof localStorage !== "undefined" ? localStorage : null, runtime.include);
       });
     });
+    const zeros = document.getElementById("drIncludeZeros");
+    if (zeros) zeros.addEventListener("change", function () {
+      runtime.include.includeZeros = !!zeros.checked;
+      writeShareInclude(typeof localStorage !== "undefined" ? localStorage : null, runtime.include);
+    });
     const memo = document.getElementById("drMemo");
     if (memo) memo.addEventListener("change", function () {
       applyLog(setMemo(currentLog(), runtime.date, memo.value, Date.now()));
@@ -1191,6 +1278,7 @@
     aggregateDay: aggregateDay,
     aggregateWeek: aggregateWeek,
     formatShareText: formatShareText,
+    shareMetrics: shareMetrics,
     containsVerseLeak: containsVerseLeak,
     defaultShareInclude: defaultShareInclude,
     normalizeShareInclude: normalizeShareInclude,
