@@ -208,6 +208,12 @@ assert.match(html, /YearlyGoals\.pick/);
 assert.match(html, /id="yearlyGoalsCard"/);
 assert.match(html, /id="ygPrevYear"/);
 assert.match(html, /id="ygNextYear"/);
+assert.match(html, /id="ygMotto" rows="4"/);
+assert.match(html, /\.yg-motto textarea\{[\s\S]*?min-height:calc\(1\.6em \* 4 \+ 18px \+ 2px\)/);
+assert.match(html, /\.yg-motto textarea\{[\s\S]*?resize:vertical/);
+assert.match(html, /\.yg-motto textarea\{[\s\S]*?overflow-y:auto/);
+assert.match(html, /function fitYearlyMottoArea\(/);
+assert.match(html, /line \* 8 \+ pad \+ border/);
 const mottoFn = html.match(/function commitYearlyMotto\(\)\{[\s\S]*?\n\}/);
 assert.ok(mottoFn, "commitYearlyMotto should stay in index.html");
 assert.match(mottoFn[0], /saveYearlyGoals\(\)/);
@@ -216,8 +222,10 @@ assert.match(html, /bindImeSafeEnter\(addInput, addGoal\)/);
 assert.match(html, /keepFocusOnPress\(addBtn\)/);
 assert.match(html, /capturePanelDrafts\(/);
 assert.match(html, /restorePanelDrafts\(/);
+assert.match(html, /PANEL_DRAFT_IDS/);
 assert.match(html, /isComposing \|\| e\.keyCode===229/);
-assert.match(sw, /deungbul-cache-v36/);
+assert.match(sw, /deungbul-cache-v37/);
+assert.doesNotMatch(sw, /deungbul-cache-v36/);
 assert.doesNotMatch(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v34/);
 assert.doesNotMatch(sw, /deungbul-cache-v33/);
@@ -414,9 +422,31 @@ try {
   assert.equal(opened.year, opened.currentYear + "년");
   assert.match(opened.progress, /완료 0 \/ 0/);
 
+  const mottoBox = await evaluate(`(() => {
+    const ta = document.getElementById("ygMotto");
+    const cs = getComputedStyle(ta);
+    const line = parseFloat(cs.lineHeight);
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    return {
+      rows: ta.rows,
+      height: ta.getBoundingClientRect().height,
+      fourLines: line * 4 + pad + border,
+      twoLines: line * 2 + pad + border,
+      resize: cs.resize,
+      overflowY: cs.overflowY
+    };
+  })()`);
+  assert.equal(mottoBox.rows, 4);
+  assert.ok(mottoBox.height + 1 >= mottoBox.fourLines, "motto textarea should show about 4 lines by default");
+  assert.ok(mottoBox.height > mottoBox.twoLines + 20, "motto textarea should be taller than the old ~2 line box");
+  assert.equal(mottoBox.resize, "vertical");
+  assert.match(mottoBox.overflowY, /auto|scroll/);
+
   const afterMotto = await evaluate(`(() => {
     const ta = document.getElementById("ygMotto");
     ta.value = "말씀과 기도로 하루를 여는 한 해";
+    ta.dispatchEvent(new Event("input"));
     ta.dispatchEvent(new Event("blur"));
     return YearlyGoals.entryFor(state.yearlyGoals, String(ui.goalYear)).motto;
   })()`);
@@ -539,6 +569,18 @@ try {
     mobile: false
   });
   await evaluate(`document.getElementById("ygThisYear").click()`);
+  const desktopMotto = await evaluate(`(() => {
+    const ta = document.getElementById("ygMotto");
+    const cs = getComputedStyle(ta);
+    const line = parseFloat(cs.lineHeight);
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    return {
+      height: ta.getBoundingClientRect().height,
+      fourLines: line * 4 + pad + border
+    };
+  })()`);
+  assert.ok(desktopMotto.height + 1 >= desktopMotto.fourLines, "desktop motto textarea should also show about 4 lines");
   await evaluate(`(() => {
     const el = document.getElementById("yearlyGoalsCard");
     if (el) el.scrollIntoView({ block: "start" });
@@ -615,6 +657,50 @@ try {
   })()`);
   assert.equal(ime.midHas, false);
   assert.equal(ime.texts.filter((text) => text === "저녁 기도").length, 1);
+
+  const grown = await evaluate(`(() => {
+    const ta = document.getElementById("ygMotto");
+    const cs = getComputedStyle(ta);
+    const line = parseFloat(cs.lineHeight);
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const four = line * 4 + pad + border;
+    const eight = line * 8 + pad + border;
+    ta.value = ["한 줄", "두 줄", "세 줄", "네 줄", "다섯 줄", "여섯 줄"].join("\\n");
+    ta.dispatchEvent(new Event("input"));
+    const six = ta.getBoundingClientRect().height;
+    ta.value = ["1","2","3","4","5","6","7","8","9","10"].join("\\n");
+    ta.dispatchEvent(new Event("input"));
+    return {
+      six,
+      ten: ta.getBoundingClientRect().height,
+      four,
+      eight,
+      overflowY: getComputedStyle(ta).overflowY,
+      scrollable: ta.scrollHeight > ta.clientHeight + 1
+    };
+  })()`);
+  assert.ok(grown.six > grown.four + 8, "motto textarea should grow past 4 lines when the text is longer");
+  assert.ok(grown.ten <= grown.eight + 2, "motto textarea should stop growing around 8 lines");
+  assert.equal(grown.scrollable, true);
+  assert.match(grown.overflowY, /auto|scroll/);
+
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    mobile: true
+  });
+  await evaluate(`(() => {
+    const ta = document.getElementById("ygMotto");
+    ta.value = "말씀과 기도로 하루를 여는 한 해\\n가족과 이웃을 사랑으로 섬기며\\n맡은 일을 성실히 감당하고\\n작은 순종을 기쁘게 이어 가겠습니다";
+    ta.dispatchEvent(new Event("input"));
+    const el = document.getElementById("yearlyGoalsCard");
+    if (el) el.scrollIntoView({ block: "start" });
+    return true;
+  })()`);
+  await delay(150);
+  await saveShot(send, "yearly_goals_motto_mobile_390.png");
 
   const yearNow = await evaluate(`document.getElementById("ygYearLabel").textContent`);
   assert.equal(yearNow, new Date().getFullYear() + "년");
