@@ -34,7 +34,9 @@ assert.equal(Goals.cleanYear("2101"), "");
 assert.equal(Goals.cleanYear("26"), "");
 assert.equal(Goals.cleanYear("2026-01"), "");
 assert.equal(Goals.currentYear(new Date(2026, 11, 27)), "2026");
+assert.equal(Goals.currentYear(new Date(2027, 0, 2)), "2027");
 assert.equal(Goals.shiftYear("2026", 1), "2027");
+assert.equal(Goals.cleanYear(2027), "2027");
 assert.equal(Goals.shiftYear("2026", -1), "2025");
 assert.equal(Goals.shiftYear("2000", -1), "2000");
 assert.equal(Goals.shiftYear("2100", 1), "2100");
@@ -67,6 +69,10 @@ map = Goals.addItem(map, "2027", "내년 목표", 1700, "goal-c");
 assert.equal(Goals.entryFor(map, "2026").items.length, 2);
 assert.equal(Goals.entryFor(map, "2027").items[0].text, "내년 목표");
 assert.equal(Goals.progress(map, "2027").total, 1);
+const year2027 = Goals.addItem(Goals.applyMotto({}, 2027, "2027 Preach the Word.\n기도와 말씀", 2027), 2027, "  아침 QT  ", 2028, "goal-2027");
+assert.equal(year2027["2027"].motto, "2027 Preach the Word.\n기도와 말씀");
+assert.equal(year2027["2027"].items[0].text, "아침 QT");
+assert.equal(Goals.addItem(year2027, "2027", "   ", 2029)["2027"].items.length, 1);
 
 map = Goals.removeItem(map, "2026", "goal-b", 1800);
 assert.equal(map["2026"].items.length, 1);
@@ -202,7 +208,17 @@ assert.match(html, /YearlyGoals\.pick/);
 assert.match(html, /id="yearlyGoalsCard"/);
 assert.match(html, /id="ygPrevYear"/);
 assert.match(html, /id="ygNextYear"/);
-assert.match(sw, /deungbul-cache-v35/);
+const mottoFn = html.match(/function commitYearlyMotto\(\)\{[\s\S]*?\n\}/);
+assert.ok(mottoFn, "commitYearlyMotto should stay in index.html");
+assert.match(mottoFn[0], /saveYearlyGoals\(\)/);
+assert.doesNotMatch(mottoFn[0], /renderAll\(/);
+assert.match(html, /bindImeSafeEnter\(addInput, addGoal\)/);
+assert.match(html, /keepFocusOnPress\(addBtn\)/);
+assert.match(html, /capturePanelDrafts\(/);
+assert.match(html, /restorePanelDrafts\(/);
+assert.match(html, /isComposing \|\| e\.keyCode===229/);
+assert.match(sw, /deungbul-cache-v36/);
+assert.doesNotMatch(sw, /deungbul-cache-v35/);
 assert.doesNotMatch(sw, /deungbul-cache-v34/);
 assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
@@ -530,6 +546,78 @@ try {
   })()`);
   await delay(150);
   await saveShot(send, "yearly-goals-desktop.png");
+
+  const draftKept = await evaluate(`(() => {
+    const input = document.getElementById("ygNewItem");
+    const motto = document.getElementById("ygMotto");
+    input.value = "다시 그려도 남아야 하는 목표";
+    motto.value = "2027 Preach the Word.\\n기도와 말씀";
+    input.focus();
+    renderAll();
+    return {
+      input: document.getElementById("ygNewItem").value,
+      motto: document.getElementById("ygMotto").value,
+      focused: document.activeElement && document.activeElement.id
+    };
+  })()`);
+  assert.equal(draftKept.input, "다시 그려도 남아야 하는 목표");
+  assert.equal(draftKept.motto, "2027 Preach the Word.\n기도와 말씀");
+  assert.equal(draftKept.focused, "ygNewItem");
+
+  await evaluate(`document.getElementById("ygAddItem").click()`);
+  await delay(20);
+  const afterDraftAdd = await evaluate(`(() => ({
+    texts: [...document.querySelectorAll(".yg-text")].map((el) => el.textContent),
+    input: document.getElementById("ygNewItem").value,
+    motto: YearlyGoals.entryFor(state.yearlyGoals, String(ui.goalYear)).motto
+  }))()`);
+  assert.equal(afterDraftAdd.texts.includes("다시 그려도 남아야 하는 목표"), true);
+  assert.equal(afterDraftAdd.input, "");
+  assert.equal(afterDraftAdd.motto, "2027 Preach the Word.\n기도와 말씀");
+
+  const afterBlurAdd = await evaluate(`(() => {
+    const motto = document.getElementById("ygMotto");
+    const input = document.getElementById("ygNewItem");
+    motto.focus();
+    motto.dispatchEvent(new Event("blur"));
+    input.value = "블러 뒤에도 추가되는 목표";
+    input.focus();
+    input.dispatchEvent(new Event("blur"));
+    document.getElementById("ygAddItem").click();
+    return [...document.querySelectorAll(".yg-text")].map((el) => el.textContent);
+  })()`);
+  assert.equal(afterBlurAdd.includes("블러 뒤에도 추가되는 목표"), true);
+
+  const stashAdd = await evaluate(`(() => {
+    const input = document.getElementById("ygNewItem");
+    const btn = document.getElementById("ygAddItem");
+    input.value = "조합이 지워져도 남는 목표";
+    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    input.value = "";
+    btn.click();
+    return [...document.querySelectorAll(".yg-text")].map((el) => el.textContent);
+  })()`);
+  assert.equal(stashAdd.includes("조합이 지워져도 남는 목표"), true);
+
+  const ime = await evaluate(`(() => {
+    const input = document.getElementById("ygNewItem");
+    input.focus();
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "저녁 기도";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true, keyCode: 229 }));
+    const mid = [...document.querySelectorAll(".yg-text")].map((el) => el.textContent);
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "저녁 기도" }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    return {
+      midHas: mid.includes("저녁 기도"),
+      texts: [...document.querySelectorAll(".yg-text")].map((el) => el.textContent)
+    };
+  })()`);
+  assert.equal(ime.midHas, false);
+  assert.equal(ime.texts.filter((text) => text === "저녁 기도").length, 1);
+
+  const yearNow = await evaluate(`document.getElementById("ygYearLabel").textContent`);
+  assert.equal(yearNow, new Date().getFullYear() + "년");
 
   const noisy = errors.filter((line) => !/firebase|Failed to load resource|net::ERR_/i.test(line));
   assert.deepEqual(noisy, [], "console errors:\n" + noisy.join("\n"));
