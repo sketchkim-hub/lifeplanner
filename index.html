@@ -406,6 +406,8 @@ input,textarea,select{font-family:inherit;}
 .test-range-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
 .test-range-actions .btn{min-height:44px;}
 .test-range-note{font-size:12px;color:var(--ink-soft);margin:8px 0 0;line-height:1.5;}
+.test-shuffle{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;}
+.test-shuffle input{width:18px;height:18px;accent-color:var(--navy);}
 .score-tag{font-weight:700;font-size:15px;}
 .test-verse-nav{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 12px;}
 .test-verse-chip{
@@ -1561,7 +1563,7 @@ function defaultUi(){
   goalYear: TODAY.getFullYear(), ygEditId:null,
   testCat:null, testQueue:[], testIdx:0, testFlipped:false,
   testMode:"text", recording:false, transcriptFinal:"", transcriptInterim:"",
-  testSession:null, testShowResults:false, testRangeLabel:"",
+  testSession:null, testShowResults:false, testRangeLabel:"", testShuffle:false,
   testRangePick:{
     sixty:{mode:"all", groups:[], from:1, to:60},
     oneEighty:{mode:"all", groups:[], from:1, to:180}
@@ -4238,7 +4240,8 @@ function renderMemory(){
 
   <div class="card">
     <div class="section-title">🎯 암송 테스트</div>
-    <p class="section-desc">5·8구절은 힌트 없이 제목·장절·본문을 전부 떠올려 한꺼번에 채점하고, 60·180구절·내 구절은 구절마다 입력하거나 녹음한 뒤 저장하고 마지막에 한꺼번에 채점해요. 카드 앞면(참조)만 보고 뒤집어 확인할 수도 있어요.</p>
+    <p class="section-desc">5·8구절은 힌트 없이 제목·장절·본문을 전부 떠올려 한꺼번에 채점하고, 60·180구절·내 구절은 구절마다 입력하거나 녹음한 뒤 저장하고 마지막에 한꺼번에 채점해요. 기본은 자료 순서대로 나오고, 필요하면 섞어서 출제할 수 있어요. 카드 앞면(참조)만 보고 뒤집어 확인할 수도 있어요.</p>
+    <label class="test-shuffle"><input type="checkbox" id="testShuffle"${ui.testShuffle?" checked":""}> 섞어서 출제</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
       ${MEM_CATEGORIES.map(c=>{
         if(c.id==="five"||c.id==="eight"){
@@ -4412,6 +4415,8 @@ function bindMemory(){
     loadNavVerses().then(()=>{ if(ui.tab==="memory") renderAll(); }).catch(()=>{ navVerseError=true; if(ui.tab==="memory") renderAll(); });
   }
   renderMemList();
+  const shuffleBox = document.getElementById("testShuffle");
+  if(shuffleBox) shuffleBox.addEventListener("change",()=>{ ui.testShuffle = !!shuffleBox.checked; });
   document.querySelectorAll("[data-teststart]").forEach(b=>b.addEventListener("click",()=>{
     startTest(b.dataset.teststart);
   }));
@@ -4546,6 +4551,15 @@ function renderMemList(){
 }
 function escapeHtml(s){ return s.replace(/[&<>"]/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m])); }
 
+function orderedTestQueue(cards){
+  const list = Array.isArray(cards) ? cards : [];
+  if(typeof ReciteTest!=="undefined" && ReciteTest.orderQueue) return ReciteTest.orderQueue(list, !!ui.testShuffle);
+  return list.slice();
+}
+function testRangeLabel(label){
+  const text = String(label||"");
+  return ui.testShuffle ? (text ? text+" · 섞어서" : "섞어서") : text;
+}
 function beginSequentialTest(catId, queue, rangeLabel){
   isolateVerseVoice();
   ui.testCat = catId; ui.testBulkMode = false;
@@ -4561,14 +4575,14 @@ function beginSequentialTest(catId, queue, rangeLabel){
 function startTest(catId){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
-  beginSequentialTest(catId, [...cards].sort(()=>Math.random()-0.5), "전체 · "+cards.length+"구절");
+  beginSequentialTest(catId, orderedTestQueue(cards), testRangeLabel("전체 · "+cards.length+"구절"));
 }
 function startTestRange(catId, from, to){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
   const slice = (typeof ReciteTest!=="undefined") ? ReciteTest.cardsInNumberRange(cards, from, to) : cards.slice(from-1, to);
   if(!slice.length){ showToast("선택한 구간에 카드가 없어요."); return; }
-  beginSequentialTest(catId, [...slice].sort(()=>Math.random()-0.5), from+"–"+to+" · "+slice.length+"구절");
+  beginSequentialTest(catId, orderedTestQueue(slice), testRangeLabel(from+"–"+to+" · "+slice.length+"구절"));
 }
 function startPickedTest(catId){
   const cards = memCards(catId);
@@ -4583,7 +4597,7 @@ function startPickedTest(catId){
     showToast(catId==="sixty" ? "시험 볼 파트를 선택해 주세요." : "시험 볼 시리즈를 선택해 주세요.");
     return;
   }
-  beginSequentialTest(catId, [...selection.cards].sort(()=>Math.random()-0.5), selection.label);
+  beginSequentialTest(catId, orderedTestQueue(selection.cards), testRangeLabel(selection.label));
 }
 function startBulkTest(catId){
   const cards = memCards(catId);

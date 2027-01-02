@@ -238,6 +238,22 @@
     return list.slice(start - 1, end);
   }
 
+  function shuffleCards(cards) {
+    const list = Array.isArray(cards) ? cards.slice() : [];
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = list[i];
+      list[i] = list[j];
+      list[j] = tmp;
+    }
+    return list;
+  }
+
+  function orderQueue(cards, shuffle) {
+    const list = Array.isArray(cards) ? cards.slice() : [];
+    return shuffle ? shuffleCards(list) : list;
+  }
+
   function partLetter(groupName) {
     const match = String(groupName || "").match(/^([A-E])\b/);
     return match ? match[1] : "";
@@ -378,6 +394,8 @@
     groupsFromCards: groupsFromCards,
     cardsInGroups: cardsInGroups,
     cardsInNumberRange: cardsInNumberRange,
+    shuffleCards: shuffleCards,
+    orderQueue: orderQueue,
     describeSelection: describeSelection,
     toggleGroupSelection: toggleGroupSelection,
     toggleSeriesSelection: toggleSeriesSelection,
