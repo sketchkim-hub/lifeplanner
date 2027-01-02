@@ -21,16 +21,16 @@ const EXPECTED = [
   { heading: "추천 · 도슨 트로트맨", category: "featured", videos: [
     { id: "VQ_dVYTjLb0", title: "Born to Reproduce - Early History of The Navigators", channel: "The Navigators", duration: "5:15", lang: "en", koreanAudio: true },
     { id: "cqW_TjjddFU", title: "한 영혼 살리는 비전 / 도슨 트로트맨", channel: "lnck", duration: "4:59", lang: "ko" },
-    { id: "6hDd74K4Hxs", title: "복음 연구 책보고 #5 성경말씀 암송을 통해 주님께 돌아오다(도슨 트로트맨)", channel: "복음연구소 G-Lab", duration: "10:47", lang: "ko" },
     { id: "AzQXZ4YOzRU", title: "Born to Reproduce | Dawson Trotman", channel: "The Navigators", duration: "48:22", lang: "en", koreanAudio: true },
     { id: "-NyCzlF2nY0", title: "The Need of the Hour | Dawson Trotman", channel: "The Navigators", duration: "53:53", lang: "en", koreanAudio: true }
   ]},
   { heading: "네비게이토 비전·훈련", category: "navigators", videos: [
-    { id: "Jgfi8sVBNmM", title: "6.도슨트로트맨의수레바퀴예화.김경호선교사", channel: "마나소나이", duration: "10:12", lang: "ko" },
     { id: "u59vUOR74UI", title: "The Wheel Illustration", channel: "The Navigators", duration: "2:43", lang: "en" },
+    { id: "gPvpEnHHeEA", title: "The Bridge to Life Illustration", channel: "The Navigators", duration: "2:55", lang: "en" },
+    { id: "2m10fUWF-B8", title: "The Prayer Hand Illustration", channel: "The Navigators", duration: "3:06", lang: "en" },
+    { id: "3B3GXMi4wZw", title: "The Word Hand Illustration", channel: "The Navigators", duration: "3:26", lang: "en" },
     { id: "LBkmZ8JXp10", title: "Casting the Vision of Discipleship | Harvest Episode 01", channel: "The Navigators", duration: "7:37", lang: "en", koreanAudio: true },
-    { id: "Nt2UheYv02o", title: "2:7 Series - A Proven Tool for Making Disciples", channel: "NavPress", duration: "4:34", lang: "en" },
-    { id: "xHqIY0L5Sfw", title: "네비게이토 성경암송 방법과 주제별 성경암송의 장점과단점", channel: "하심모(하나님과 심쿵한 모험)", duration: "8:25", lang: "ko" }
+    { id: "Nt2UheYv02o", title: "2:7 Series - A Proven Tool for Making Disciples", channel: "NavPress", duration: "4:34", lang: "en" }
   ]},
   { heading: "세계비전 훈련", category: "world", videos: [
     { id: "jSXkTFkLP2c", title: "Navigators | World Missions", channel: "The Navigators", duration: "2:05", lang: "en" },
@@ -64,6 +64,11 @@ const all = Videos.videos();
 assert.equal(all.length, 15, "expected 15 curated videos");
 const ids = all.map((v) => v.id);
 assert.equal(new Set(ids).size, 15, "video IDs must be unique");
+assert.equal(ids.includes("GAKyLSjkI8s"), false, "older Word Hand upload must stay out");
+for (const removed of ["6hDd74K4Hxs", "Jgfi8sVBNmM", "xHqIY0L5Sfw"]) {
+  assert.equal(ids.includes(removed), false, "removed video must stay out: " + removed);
+  assert.equal(Videos.findVideo(removed), null);
+}
 for (const video of all) {
   assert.equal(Videos.isValidId(video.id), true, "invalid id " + video.id);
   for (const field of ["id", "title", "channel", "category", "lang", "duration"]) {
@@ -89,6 +94,13 @@ for (let i = 0; i < EXPECTED.length; i++) {
 
 assert.deepEqual(Videos.langBadges(Videos.findVideo("VQ_dVYTjLb0")), ["영어", "한국어 오디오 트랙"]);
 assert.deepEqual(Videos.langBadges(Videos.findVideo("u59vUOR74UI")), ["영어"]);
+assert.deepEqual(Videos.langBadges(Videos.findVideo("gPvpEnHHeEA")), ["영어"]);
+assert.deepEqual(Videos.langBadges(Videos.findVideo("2m10fUWF-B8")), ["영어"]);
+assert.deepEqual(Videos.langBadges(Videos.findVideo("3B3GXMi4wZw")), ["영어"]);
+assert.equal(Videos.findVideo("gPvpEnHHeEA").koreanAudio, false);
+assert.equal(Videos.findVideo("2m10fUWF-B8").koreanAudio, false);
+assert.equal(Videos.findVideo("3B3GXMi4wZw").koreanAudio, false);
+assert.equal(Videos.findVideo("3B3GXMi4wZw").title, "The Word Hand Illustration");
 assert.deepEqual(Videos.langBadges(Videos.findVideo("cqW_TjjddFU")), []);
 assert.equal(Videos.COPYRIGHT_NOTE, "영상의 저작권은 각 채널에 있으며, 유튜브 임베드로만 제공합니다.");
 
@@ -98,6 +110,9 @@ assert.match(feed, /네비게이토 비전·훈련/);
 assert.match(feed, /세계비전 훈련/);
 assert.equal((feed.match(/<iframe/g) || []).length, 0, "feed must not insert iframes before play");
 assert.equal((feed.match(/class="shorts-card"/g) || []).length, 15);
+assert.doesNotMatch(feed, /6hDd74K4Hxs/);
+assert.doesNotMatch(feed, /Jgfi8sVBNmM/);
+assert.doesNotMatch(feed, /xHqIY0L5Sfw/);
 assert.match(feed, /https:\/\/i\.ytimg\.com\/vi\/VQ_dVYTjLb0\/hqdefault\.jpg/);
 assert.match(feed, /https:\/\/i\.ytimg\.com\/vi\/-NyCzlF2nY0\/hqdefault\.jpg/);
 assert.match(feed, /YouTube에서 보기/);
@@ -153,7 +168,8 @@ assert.doesNotMatch(html, /referrerpolicy\s*=\s*["']no-referrer["']/);
 const videosJs = readFileSync(path.join(root, "bible-story-videos.js"), "utf8");
 assert.match(videosJs, /youtube-nocookie\.com\/embed\//);
 assert.doesNotMatch(videosJs, /referrerpolicy/);
-assert.match(sw, /deungbul-cache-v33/);
+assert.match(sw, /deungbul-cache-v34/);
+assert.doesNotMatch(sw, /deungbul-cache-v33/);
 assert.doesNotMatch(sw, /deungbul-cache-v32/);
 assert.doesNotMatch(sw, /deungbul-cache-v30/);
 assert.doesNotMatch(sw, /deungbul-cache-v29/);
@@ -167,6 +183,9 @@ assert.match(privacy, /비전 영상/);
 assert.doesNotMatch(privacy, /성경이야기/);
 assert.match(privacy, /개인정보 보호 강화 모드/);
 assert.doesNotMatch(videosJs, /성경이야기/);
+assert.doesNotMatch(videosJs, /6hDd74K4Hxs/);
+assert.doesNotMatch(videosJs, /Jgfi8sVBNmM/);
+assert.doesNotMatch(videosJs, /xHqIY0L5Sfw/);
 
 console.log("verify-bible-story-videos: list ok (15 unique IDs, grouping, escaping)");
 
