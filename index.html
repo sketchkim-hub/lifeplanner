@@ -4583,22 +4583,17 @@ function beginSequentialTest(catId, queue, rangeLabel){
   const area = document.getElementById("testArea");
   if(area) area.scrollIntoView({behavior:"smooth", block:"start"});
 }
-function sequentialTestQueue(catId, cards){
-  const list = Array.isArray(cards) ? cards.slice() : [];
-  if(catId==="sixty" || catId==="oneEighty") return list;
-  return list.sort(()=>Math.random()-0.5);
-}
 function startTest(catId){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
-  beginSequentialTest(catId, sequentialTestQueue(catId, cards), "전체 · "+cards.length+"구절");
+  beginSequentialTest(catId, [...cards].sort(()=>Math.random()-0.5), "전체 · "+cards.length+"구절");
 }
 function startTestRange(catId, from, to){
   const cards = memCards(catId);
   if(!cards.length){ showToast("이 카테고리에 등록된 카드가 없어요."); return; }
   const slice = (typeof ReciteTest!=="undefined") ? ReciteTest.cardsInNumberRange(cards, from, to) : cards.slice(from-1, to);
   if(!slice.length){ showToast("선택한 구간에 카드가 없어요."); return; }
-  beginSequentialTest(catId, sequentialTestQueue(catId, slice), from+"–"+to+" · "+slice.length+"구절");
+  beginSequentialTest(catId, [...slice].sort(()=>Math.random()-0.5), from+"–"+to+" · "+slice.length+"구절");
 }
 function startPickedTest(catId){
   const cards = memCards(catId);
@@ -4613,7 +4608,7 @@ function startPickedTest(catId){
     showToast(catId==="sixty" ? "시험 볼 파트를 선택해 주세요." : "시험 볼 시리즈를 선택해 주세요.");
     return;
   }
-  beginSequentialTest(catId, sequentialTestQueue(catId, selection.cards), selection.label);
+  beginSequentialTest(catId, [...selection.cards].sort(()=>Math.random()-0.5), selection.label);
 }
 function startBulkTest(catId){
   const cards = memCards(catId);

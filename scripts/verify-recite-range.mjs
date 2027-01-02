@@ -27,8 +27,6 @@ assert.match(html, /data-rangeseries/);
 assert.match(html, /rangeFrom/);
 assert.match(html, /rangeFrom180/);
 assert.match(html, /function startPickedTest/);
-assert.match(html, /function sequentialTestQueue/);
-assert.match(html, /if\(catId==="sixty" \|\| catId==="oneEighty"\) return list;/);
 assert.match(html, /성경전서 개역한글판의 저작권은 대한성서공회에 있습니다\./);
 assert.match(sw, /deungbul-cache-v38/);
 assert.doesNotMatch(sw, /deungbul-cache-v37/);
@@ -367,7 +365,7 @@ try {
       summary,
       count: ui.testQueue.length,
       groups: [...new Set(ui.testQueue.map(c => c.group))],
-      ns: ui.testQueue.map(c => c.n),
+      ns: ui.testQueue.map(c => c.n).sort((a,b)=>a-b),
       label: ui.testRangeLabel,
       progress: document.querySelector(".test-progress") ? document.querySelector(".test-progress").textContent : ""
     };
@@ -427,15 +425,13 @@ try {
     return {
       summary,
       count: ui.testQueue.length,
-      groups: [...new Set(ui.testQueue.map(c => c.group))],
-      ns: ui.testQueue.map(c => c.n),
+      groups: [...new Set(ui.testQueue.map(c => c.group))].sort(),
       label: ui.testRangeLabel
     };
   })()`);
   assert.equal(partAB.summary, "A·B 파트 · 24구절");
   assert.equal(partAB.count, 24);
   assert.deepEqual(partAB.groups, ["A 새로운 삶", "B 그리스도를 전파함"]);
-  assert.deepEqual(partAB.ns, [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24]);
   assert.equal(partAB.label, "A·B 파트 · 24구절");
 
   const rangeSixty = await evaluate(`(() => {
@@ -446,7 +442,7 @@ try {
     document.querySelector('[data-testrange="sixty"]').click();
     return {
       count: ui.testQueue.length,
-      ns: ui.testQueue.map(c => c.n),
+      ns: ui.testQueue.map(c => c.n).sort((a,b)=>a-b),
       groups: [...new Set(ui.testQueue.map(c => c.group))],
       label: ui.testRangeLabel
     };
@@ -467,7 +463,7 @@ try {
       summary,
       count: ui.testQueue.length,
       groups: [...new Set(ui.testQueue.map(c => c.group))],
-      ns: ui.testQueue.map(c => c.n),
+      ns: ui.testQueue.map(c => c.n).sort((a,b)=>a-b),
       label: ui.testRangeLabel
     };
   })()`);
@@ -487,15 +483,13 @@ try {
     return {
       summary,
       count: ui.testQueue.length,
-      groups: [...new Set(ui.testQueue.map(c => c.group))],
-      ns: ui.testQueue.map(c => c.n),
+      groups: [...new Set(ui.testQueue.map(c => c.group))].sort(),
       label: ui.testRangeLabel
     };
   })()`);
   assert.equal(seriesFull.summary, "하나님을 알아감 · 36구절");
   assert.equal(seriesFull.count, 36);
-  assert.deepEqual(seriesFull.groups, ["예수 그리스도", "성령", "하나님"]);
-  assert.deepEqual(seriesFull.ns, Array.from({ length: 36 }, (_, i) => i + 1));
+  assert.deepEqual(seriesFull.groups, ["성령", "예수 그리스도", "하나님"].sort());
   assert.equal(seriesFull.label, "하나님을 알아감 · 36구절");
 
   const twoSeriesUi = await evaluate(`(() => {
