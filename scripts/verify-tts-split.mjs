@@ -23,16 +23,18 @@ function loadSplitter() {
 const api = loadSplitter();
 const {
   splitTextForSpeech,
+  ttsEndsSentence,
   TTS_SENTENCE_PAUSE_MS,
-  TTS_CLAUSE_PAUSE_MS,
+  TTS_CONTINUE_PAUSE_MS,
   TTS_BREATH_PAUSE_MS,
   TTS_MAX_CHUNK_CHARS
 } = api;
 
-assert.equal(TTS_SENTENCE_PAUSE_MS, 500);
-assert.equal(TTS_CLAUSE_PAUSE_MS, 250);
-assert.ok(TTS_BREATH_PAUSE_MS > 0 && TTS_BREATH_PAUSE_MS < TTS_SENTENCE_PAUSE_MS);
-assert.ok(TTS_MAX_CHUNK_CHARS >= 40);
+assert.ok(TTS_SENTENCE_PAUSE_MS >= 350 && TTS_SENTENCE_PAUSE_MS <= 450);
+assert.ok(TTS_CONTINUE_PAUSE_MS >= 100 && TTS_CONTINUE_PAUSE_MS <= 150);
+assert.ok(TTS_CONTINUE_PAUSE_MS < TTS_SENTENCE_PAUSE_MS);
+assert.ok(TTS_BREATH_PAUSE_MS > 0 && TTS_BREATH_PAUSE_MS <= TTS_CONTINUE_PAUSE_MS);
+assert.ok(TTS_MAX_CHUNK_CHARS >= 200 && TTS_MAX_CHUNK_CHARS <= 240);
 
 function compact(s) {
   return String(s).replace(/\s+/g, "");
@@ -41,24 +43,54 @@ function assertPreserves(original, chunks) {
   assert.equal(chunks.map((c) => c.text).join("").replace(/\s+/g, ""), compact(original));
   chunks.forEach((c) => {
     assert.ok(c.text.trim().length > 0, "empty chunk");
-    assert.ok([...c.text].length <= TTS_MAX_CHUNK_CHARS + 8, c.text);
-    assert.ok(c.pauseMs === TTS_SENTENCE_PAUSE_MS || c.pauseMs === TTS_CLAUSE_PAUSE_MS || c.pauseMs === TTS_BREATH_PAUSE_MS);
+    assert.ok([...c.text].length <= TTS_MAX_CHUNK_CHARS, c.text);
+    assert.ok(
+      c.pauseMs === TTS_SENTENCE_PAUSE_MS ||
+      c.pauseMs === TTS_CONTINUE_PAUSE_MS ||
+      c.pauseMs === TTS_BREATH_PAUSE_MS
+    );
+    assert.ok(c.pauseMs <= TTS_SENTENCE_PAUSE_MS, "verse gap must not exceed sentence gap");
   });
 }
 function verseText(file, chapterIndex, verseIndex) {
   const data = JSON.parse(readFileSync(path.join(root, "bible", file), "utf8"));
   return data.chapters[chapterIndex][verseIndex];
 }
+function chapterVerses(file, chapterIndex) {
+  return JSON.parse(readFileSync(path.join(root, "bible", file), "utf8")).chapters[chapterIndex];
+}
+function assertNoMidSentenceSplit(chunks) {
+  chunks.slice(0, -1).forEach((c) => {
+    if (c.pauseMs === TTS_BREATH_PAUSE_MS) return;
+    assert.equal(ttsEndsSentence(c.text), true, `mid-sentence split: ${c.text}`);
+  });
+}
 
 const gn = [0, 1, 2].map((i) => verseText("gn.json", 0, i));
 const gnChunks = splitTextForSpeech(gn.join("\n"));
 console.log("창 1:1-3");
 gnChunks.forEach((c, i) => console.log(`  ${i + 1}. (${c.pauseMs}ms) ${c.text}`));
-assert.equal(gnChunks.length, 3);
-gnChunks.forEach((c, i) => {
-  assert.equal(c.text, gn[i]);
-  assert.equal(c.pauseMs, TTS_SENTENCE_PAUSE_MS);
-});
+assert.equal(gnChunks[0].text, gn[0]);
+assert.equal(gnChunks[1].text, gn[1]);
+assert.equal(gnChunks[0].pauseMs, TTS_SENTENCE_PAUSE_MS);
+assert.equal(gnChunks[1].pauseMs, TTS_SENTENCE_PAUSE_MS);
+assert.equal(gnChunks[gnChunks.length - 1].text, gn[2]);
+assert.equal(ttsEndsSentence(gn[2]), false);
+assert.equal(gnChunks[gnChunks.length - 1].pauseMs, TTS_CONTINUE_PAUSE_MS);
+assertPreserves(gn.join("\n"), gnChunks);
+
+const gnJoin = chapterVerses("gn.json", 0).slice(2, 5);
+const gnJoinChunks = splitTextForSpeech(gnJoin.join("\n"));
+console.log("창 1:3-5 절을 넘는 문장");
+gnJoinChunks.forEach((c, i) => console.log(`  ${i + 1}. (${c.pauseMs}ms) ${c.text}`));
+assert.ok(gnJoinChunks[0].text.includes("빛이 있었고"));
+assert.ok(gnJoinChunks[0].text.includes("좋았더라"));
+assert.equal(gnJoinChunks[0].text.includes("나누사"), false);
+assert.ok(gnJoinChunks[1].text.includes("나누사"));
+assert.ok(gnJoinChunks[1].text.includes("칭하시니라"));
+gnJoinChunks.forEach((c) => assert.equal(c.pauseMs, TTS_SENTENCE_PAUSE_MS));
+assertNoMidSentenceSplit(gnJoinChunks);
+assertPreserves(gnJoin.join("\n"), gnJoinChunks);
 
 const jn = verseText("jhn.json", 2, 15);
 const jnChunks = splitTextForSpeech(jn);
@@ -67,16 +99,18 @@ jnChunks.forEach((c) => console.log(`  (${c.pauseMs}ms) ${c.text}`));
 assert.equal(jnChunks.length, 1);
 assert.equal(jnChunks[0].text, jn);
 assert.equal(jnChunks[0].pauseMs, TTS_SENTENCE_PAUSE_MS);
+assert.ok(jn.includes("자마다"));
 
-const ps = JSON.parse(readFileSync(path.join(root, "bible", "ps.json"), "utf8")).chapters[22];
+const ps = chapterVerses("ps.json", 22);
 const psChunks = splitTextForSpeech(ps.join("\n"));
 console.log("시 23편");
 psChunks.forEach((c, i) => console.log(`  ${i + 1}. (${c.pauseMs}ms) ${c.text}`));
-assert.equal(psChunks.length, ps.length);
-psChunks.forEach((c, i) => {
-  assert.equal(c.text, ps[i]);
-  assert.equal(c.pauseMs, TTS_SENTENCE_PAUSE_MS);
-});
+assert.ok(psChunks.length >= ps.length);
+assert.ok(psChunks.some((c) => c.text.includes("하심이라")));
+assert.ok(psChunks.some((c) => c.text.startsWith("주의 지팡이와")));
+psChunks.forEach((c) => assert.equal(c.pauseMs, TTS_SENTENCE_PAUSE_MS));
+assertNoMidSentenceSplit(psChunks);
+assertPreserves(ps.join("\n"), psChunks);
 
 const marked = "(없음)";
 const markedChunks = splitTextForSpeech(marked);
@@ -99,14 +133,45 @@ assert.deepEqual(Array.from(punctChunks, (c) => c.text), [
 punctChunks.forEach((c) => assert.equal(c.pauseMs, TTS_SENTENCE_PAUSE_MS));
 assertPreserves(punctuated, punctChunks);
 
+const quoted = "예수께서 가라사대 \"내가 곧 길이요 진리요 생명이니 나로 말미암지 않고는 아버지께로 올 자가 없느니라.\" 하시니라";
+const quotedChunks = splitTextForSpeech(quoted);
+console.log("따옴표");
+quotedChunks.forEach((c) => console.log(`  (${c.pauseMs}ms) ${c.text}`));
+assert.equal(quotedChunks.length, 1);
+assert.ok(quotedChunks[0].text.includes("없느니라.\""));
+assertPreserves(quoted, quotedChunks);
+
+const question = verseText("gn.json", 21, 6);
+const questionChunks = splitTextForSpeech(question);
+console.log("질문");
+questionChunks.forEach((c) => console.log(`  (${c.pauseMs}ms) ${c.text}`));
+assert.ok(question.includes("있나이까"));
+assert.ok(questionChunks.length >= 1);
+assert.ok(questionChunks.some((c) => c.text.includes("어디 있나이까")));
+assert.equal(questionChunks[questionChunks.length - 1].text.endsWith("있나이까"), true);
+assert.equal(ttsEndsSentence(question), true);
+assertNoMidSentenceSplit(questionChunks);
+assertPreserves(question, questionChunks);
+
+const commaVerse = verseText("jer.json", 32, 9);
+const commaChunks = splitTextForSpeech(commaVerse);
+console.log("쉼표가 있는 긴 절");
+commaChunks.forEach((c, i) => console.log(`  ${i + 1}. (${c.pauseMs}ms) ${c.text}`));
+assert.ok(commaVerse.includes("즐거워하는 소리, 기뻐하는 소리"));
+assert.ok(commaChunks.some((c) => c.text.includes("즐거워하는 소리, 기뻐하는 소리, 신랑의 소리, 신부의 소리")));
+commaChunks.forEach((c) => {
+  assert.equal(c.text.startsWith(","), false);
+  assert.ok([...c.text].length <= TTS_MAX_CHUNK_CHARS);
+});
+assertNoMidSentenceSplit(commaChunks);
+assertPreserves(commaVerse, commaChunks);
+
 const clause = "엘리야가 가로되; 큰 소리로 부르라: 저는 신인즉 묵상하고 있는지";
 const clauseChunks = splitTextForSpeech(clause);
 console.log("세미콜론·콜론");
 clauseChunks.forEach((c) => console.log(`  (${c.pauseMs}ms) ${c.text}`));
-assert.equal(clauseChunks.length, 3);
-assert.equal(clauseChunks[0].pauseMs, TTS_CLAUSE_PAUSE_MS);
-assert.equal(clauseChunks[1].pauseMs, TTS_CLAUSE_PAUSE_MS);
-assert.equal(clauseChunks[2].pauseMs, TTS_SENTENCE_PAUSE_MS);
+assert.ok(clauseChunks.length >= 1);
+assert.ok(clauseChunks.every((c) => c.pauseMs <= TTS_SENTENCE_PAUSE_MS));
 assertPreserves(clause, clauseChunks);
 
 const reference = "요한복음 3:16 은 이렇게 말합니다.";
@@ -121,18 +186,30 @@ assert.ok(ellipsisChunks[0].text.endsWith("……"));
 assert.equal(ellipsisChunks[0].pauseMs, TTS_SENTENCE_PAUSE_MS);
 assertPreserves(ellipsis, ellipsisChunks);
 
+const longSentence = "여호와께서 이스라엘 자손에게 이르시되 너희가 애굽 땅에서 종노릇하던 집에서 나온 후에 광야에서 여러 해를 지내는 동안 내가 너희와 함께하며 낮에는 구름 기둥으로 밤에는 불 기둥으로 인도하였고 반석에서 물을 내어 마시게 하였으며 하늘에서 만나를 내려 먹였고 옷이 해어지지 아니하며 발이 부를지 아니하게 하여 너희로 내가 여호와인 줄 알게 하려 하였고 또 내가 너희 앞에서 여러 민족을 쫓아내며 그들의 땅과 성읍을 너희에게 주어 너희로 거기 거하게 하였으며 광야의 길을 평탄하게 하여 넘어지지 않게 하였노라";
+assert.ok([...longSentence].length > TTS_MAX_CHUNK_CHARS);
+const longChunks = splitTextForSpeech(longSentence);
+console.log(`긴 문장 (${[...longSentence].length}자) → ${longChunks.length}조각`);
+longChunks.forEach((c, i) => console.log(`  ${i + 1}. (${c.pauseMs}ms, ${[...c.text].length}자) ${c.text.slice(0, 36)}…`));
+assert.ok(longChunks.length > 1);
+assert.equal(longChunks[longChunks.length - 1].pauseMs, TTS_SENTENCE_PAUSE_MS);
+longChunks.slice(0, -1).forEach((c) => assert.equal(c.pauseMs, TTS_BREATH_PAUSE_MS));
+assert.ok(longChunks[0].text.includes("하였고") || longChunks.some((c) => c.text.startsWith("또 ")));
+assertPreserves(longSentence, longChunks);
+
 const jer = JSON.parse(readFileSync(path.join(root, "bible", "jer.json"), "utf8"));
 let longVerse = "";
 jer.chapters.forEach((ch) => ch.forEach((t) => {
   if ([...t].length > [...longVerse].length) longVerse = t;
 }));
-const longChunks = splitTextForSpeech(longVerse);
-console.log(`긴 절 (${[...longVerse].length}자) → ${longChunks.length}조각`);
-longChunks.forEach((c, i) => console.log(`  ${i + 1}. (${c.pauseMs}ms, ${[...c.text].length}자) ${c.text.slice(0, 36)}…`));
-assert.ok(longChunks.length > 1);
-assert.equal(longChunks[longChunks.length - 1].pauseMs, TTS_SENTENCE_PAUSE_MS);
-longChunks.slice(0, -1).forEach((c) => assert.equal(c.pauseMs, TTS_BREATH_PAUSE_MS));
-assertPreserves(longVerse, longChunks);
+const jerChunks = splitTextForSpeech(longVerse);
+console.log(`긴 절 (${[...longVerse].length}자) → ${jerChunks.length}조각`);
+jerChunks.forEach((c, i) => console.log(`  ${i + 1}. (${c.pauseMs}ms, ${[...c.text].length}자) ${c.text.slice(0, 36)}…`));
+assert.ok([...longVerse].length > 80);
+jerChunks.forEach((c) => assert.ok([...c.text].length <= TTS_MAX_CHUNK_CHARS));
+assert.equal(jerChunks[jerChunks.length - 1].pauseMs, TTS_SENTENCE_PAUSE_MS);
+assertNoMidSentenceSplit(jerChunks);
+assertPreserves(longVerse, jerChunks);
 
 assert.equal(splitTextForSpeech("").length, 0);
 assert.equal(splitTextForSpeech("   \n  ").length, 0);
@@ -144,8 +221,15 @@ assert.match(html, /filter\(v=>!isVerseMarker\(v\.t\)\)/);
 assert.match(html, /function stopTTS\(\)\{[\s\S]*?ttsGen\+\+;[\s\S]*?clearTtsTimers\(\)/);
 assert.match(html, /function pauseTTS\(\)/);
 assert.match(html, /function resumeTTS\(\)/);
+assert.match(html, /function startTtsGap\(/);
+assert.match(html, /ttsLater\(\(\)=>\{[\s\S]*after\(\);/);
+assert.match(html, /startTtsKeepAlive/);
+assert.match(html, /speechSynthesis\.resume\(\)/);
+assert.doesNotMatch(html, /speechSynthesis\.pause\(/);
+assert.match(html, /절이 이어지면 붙여 읽어요/);
 const sw = readFileSync(path.join(root, "sw.js"), "utf8");
-assert.match(sw, /deungbul-cache-v43/);
+assert.match(sw, /deungbul-cache-v44/);
+assert.doesNotMatch(sw, /deungbul-cache-v43/);
 assert.doesNotMatch(sw, /deungbul-cache-v42/);
 assert.doesNotMatch(sw, /deungbul-cache-v41/);
 assert.doesNotMatch(sw, /deungbul-cache-v40/);
